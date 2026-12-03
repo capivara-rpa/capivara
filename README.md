@@ -705,7 +705,8 @@ local** que transforma cada execução numa *trace*: status do robô e o passo a
 passo de cada ação, atualizando sozinho a cada 2 segundos.
 
 **Status acompanhados:** `iniciado` · `processando` · `finalizado` · `falha` ·
-`erro de negócio` · `erro sistêmico` · `erro crítico`.
+`erro de negócio` · `erro sistêmico` · `erro crítico` · `cancelado` (job cancelado na
+Lagoa durante a execução).
 
 Tudo roda com **SQLite + biblioteca padrão** — nenhuma dependência nova.
 

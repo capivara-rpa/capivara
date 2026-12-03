@@ -142,7 +142,10 @@ def _exige_sessao(metodo: str, rota: str) -> bool:
 # Rota nova de POST precisa entrar aqui — sem isso ela cai na permissão
 # restrita ``_PERMISSAO_NAO_MAPEADA`` (negar por padrão) e o teste
 # ``test_toda_rota_post_tem_permissao_mapeada`` falha.
-_PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, str], ...] = (
+# A permissão pode ser uma tupla: basta o usuário ter QUALQUER uma delas.
+Permissao = str | tuple[str, ...]
+
+_PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     # (prefixo, sufixo obrigatório ou None, permissão)
     ("/api/orq/pacotes", None, "pacotes.instalar"),
     ("/api/orq/automacoes", None, "pacotes.instalar"),
@@ -157,7 +160,8 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, str], ...] = (
     ("/api/orq/auditoria", None, "auditoria.ver"),
     ("/api/orq/assets", None, "assets.gerir"),
     ("/api/orq/filas", None, "filas.gerir"),
-    ("/api/orq/itens", None, "filas.gerir"),
+    # itens (prioridade etc.): permissão específica, ou a geral de filas
+    ("/api/orq/itens", None, ("filas.itens_gerir", "filas.gerir")),
     ("/api/orq/licenca", None, "sistema.configurar"),
     ("/api/orq/triggers", None, "triggers.gerir"),
     ("/api/orq/congelamentos", None, "triggers.gerir"),
@@ -169,7 +173,7 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, str], ...] = (
 _PERMISSAO_NAO_MAPEADA = "sistema.configurar"
 
 
-def _permissao_da_rota(metodo: str, rota: str) -> str | None:
+def _permissao_da_rota(metodo: str, rota: str) -> Permissao | None:
     """Permissão exigida por uma rota administrativa (``None`` = só autenticação)."""
     for prefixo, sufixo, permissao in _PERMISSOES_POR_PREFIXO:
         if rota.startswith(prefixo) and (sufixo is None or rota.endswith(sufixo)):
@@ -177,6 +181,12 @@ def _permissao_da_rota(metodo: str, rota: str) -> str | None:
     if metodo == "POST":
         return _PERMISSAO_NAO_MAPEADA
     return None
+
+
+def _tem_permissao(concedidas, exigida: Permissao) -> bool:
+    """Diz se ``concedidas`` cobre ``exigida`` (texto ou tupla de alternativas)."""
+    alternativas = (exigida,) if isinstance(exigida, str) else exigida
+    return any(permissao in concedidas for permissao in alternativas)
 
 
 class ManipuladorControlRoom(ManipuladorPainel):
@@ -235,8 +245,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 return False
             permissao = _permissao_da_rota(metodo, rota)
             admin = bool(sessao["usuario"].get("admin"))
-            if permissao and not admin and permissao not in sessao["permissoes"]:
-                self._json(403, {"erro": f"Sem permissão ({permissao})."})
+            if permissao and not admin and not _tem_permissao(sessao["permissoes"], permissao):
+                exigida = permissao if isinstance(permissao, str) else " ou ".join(permissao)
+                self._json(403, {"erro": f"Sem permissão ({exigida})."})
                 return False
         return True
 
