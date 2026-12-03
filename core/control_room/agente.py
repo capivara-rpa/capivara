@@ -101,6 +101,7 @@ class Agente:
         self.fila = fila
         self.token = token if token is not None else LAGOA_TOKEN
         self.isolar_robos = AGENTE_ISOLAR_ROBOS if isolar_robos is None else isolar_robos
+        self._job_foi_cancelado = False
         self.intervalo_cancelamento = float(
             intervalo_cancelamento
             if intervalo_cancelamento is not None
@@ -405,6 +406,7 @@ class Agente:
             leitor.join(timeout=5)
 
             if cancelado:
+                self._job_foi_cancelado = True
                 logger.warning(f"Job #{job.get('id')} cancelado na Lagoa; robô encerrado.")
                 return False, MENSAGEM_CANCELADO
             if resultado_path.is_file():
@@ -461,6 +463,7 @@ class Agente:
 
         sucesso = False
         mensagem = ""
+        self._job_foi_cancelado = False
         variaveis = self._variaveis_do_job(job)
         if variaveis:
             logger.info(
@@ -483,14 +486,21 @@ class Agente:
             robo.finalizar()
             monitor.parar_captura()
 
-        if sucesso:
+        # Falhou? Pode ter sido cancelamento: encerrado pelo agente (subprocesso)
+        # ou o robô parou sozinho ao ver ``agente.cancelado()`` (mesmo processo).
+        cancelado = not sucesso and (self._job_foi_cancelado or self.cancelado())
+        if cancelado:
+            mensagem = mensagem or MENSAGEM_CANCELADO
+            monitor.cancelado(mensagem)
+        elif sucesso:
             mensagem = mensagem or "Executado com sucesso"
             monitor.finalizar(mensagem)
         else:
             mensagem = mensagem or "Fluxo retornou falha"
             monitor.falha(mensagem)
 
-        logger.success(f"Job #{job['id']} {'concluído' if sucesso else 'falhou'}")
+        situacao = "concluído" if sucesso else ("cancelado" if cancelado else "falhou")
+        logger.success(f"Job #{job['id']} {situacao}")
         return execucao_id, sucesso, mensagem
 
     # ------------------------------------------------------------------

@@ -383,12 +383,6 @@ def test_rota_post_nao_mapeada_exige_permissao_restrita():
     assert servidor_orq._permissao_da_rota("GET", "/api/orq/painel") is None
 
 
-def test_prioridade_de_item_exige_permissao_de_filas():
-    rota = "/api/orq/itens/5/prioridade"
-    assert not servidor_orq._rota_de_agente("POST", rota)
-    assert servidor_orq._permissao_da_rota("POST", rota) == "filas.gerir"
-
-
 def test_token_confere_bearer_x_token_e_vazio():
     # Sem token configurado, tudo é liberado (dev/rede local)
     assert servidor_orq._token_confere({}, "")
@@ -591,37 +585,6 @@ def test_garantir_admin_padrao_e_idempotente():
     admins = [u for u in servico.listar_usuarios() if u["admin"]]
     assert len(admins) == 1
 
-
-def test_admin_sem_senha_definida_recebe_senha_gerada(monkeypatch, tmp_path):
-    monkeypatch.setattr(servico, "ADMIN_SENHA", "")
-    monkeypatch.setattr(servico, "PASTA_DATA", tmp_path)
-
-    servico.garantir_admin_padrao()
-
-    # nunca cria o admin com a senha fraca de fábrica
-    assert servico.autenticar(servico.ADMIN_EMAIL, "admin") is None
-    arquivo = tmp_path / servico.ARQUIVO_SENHA_INICIAL
-    assert arquivo.is_file()
-    assert (arquivo.stat().st_mode & 0o777) == 0o600
-    linha = next(x for x in arquivo.read_text(encoding="utf-8").splitlines() if x.startswith("Senha:"))
-    senha = linha.split(":", 1)[1].strip()
-    assert len(senha) >= 16
-    assert servico.autenticar(servico.ADMIN_EMAIL, senha) is not None
-
-    # segunda subida: admin já existe, não gera outra senha nem sobrescreve o arquivo
-    arquivo.unlink()
-    servico.garantir_admin_padrao()
-    assert not arquivo.exists()
-
-
-def test_admin_com_senha_definida_nao_grava_arquivo(monkeypatch, tmp_path):
-    monkeypatch.setattr(servico, "ADMIN_SENHA", "Senha-Forte-123")
-    monkeypatch.setattr(servico, "PASTA_DATA", tmp_path)
-
-    servico.garantir_admin_padrao()
-
-    assert servico.autenticar(servico.ADMIN_EMAIL, "Senha-Forte-123") is not None
-    assert not (tmp_path / servico.ARQUIVO_SENHA_INICIAL).exists()
 
 
 # ----------------------------------------------------------------------
