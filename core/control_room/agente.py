@@ -78,6 +78,20 @@ def resolver_fluxo(caminho: str) -> Callable:
     return getattr(importlib.import_module(modulo), atributo)
 
 
+def entrada_do_job(job: dict | None) -> dict:
+    """``entrada`` do job (JSON no banco) como dicionário."""
+    bruto = (job or {}).get("entrada")
+    if not bruto:
+        return {}
+    if isinstance(bruto, dict):
+        return bruto
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
+
+
 class Agente:
     """Agente que executa jobs de uma máquina."""
 
@@ -153,6 +167,15 @@ class Agente:
             params={"ator": self.maquina, "processo_id": processo_id},
         )
         return dados.get("credencial")
+
+    def entrada(self) -> dict:
+        """Dados do evento que disparou o job (webhook, arquivo, e-mail, API).
+
+        Dentro de um fluxo::
+
+            arquivo = agente.entrada().get("arquivo")
+        """
+        return dict(getattr(self, "_entrada_atual", None) or {})
 
     def item_atual(self) -> dict | None:
         """Devolve o item da fila sendo processado neste ciclo (ou None).
@@ -277,10 +300,12 @@ class Agente:
         subprocesso usa o ``.venv`` dele; senão, o Python do agente.
         """
         self._job_atual = job
+        self._entrada_atual = entrada_do_job(job)
         try:
             return self._executar_fluxo(job, item)
         finally:
             self._job_atual = None
+            self._entrada_atual = None
 
     def _ambiente_do_robo(self, nome: str) -> Path | None:
         """Devolve o interpretador do ``.venv`` do robô (ou None se dispensa)."""
@@ -369,6 +394,7 @@ class Agente:
             "nome": nome,
             "usa_navegador": bool(job.get("usa_navegador")),
             "item": item,
+            "entrada": entrada_do_job(job),
             "job_id": job.get("id"),
             "control_room": self.base,
             "token": self.token,
@@ -478,7 +504,9 @@ class Agente:
                 if job.get("usa_navegador"):
                     robo.iniciar()
                 with self._ambiente_com_variaveis(variaveis):
-                    sucesso = robo.executar_fluxo(nome, funcao, agente=self, item=item)
+                    sucesso = robo.executar_fluxo(
+                        nome, funcao, agente=self, item=item, entrada=entrada_do_job(job)
+                    )
         except Exception as erro:  # noqa: BLE001
             mensagem = f"Erro no agente: {erro}"
             logger.error(mensagem)

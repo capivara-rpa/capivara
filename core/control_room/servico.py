@@ -493,20 +493,31 @@ def criar_job(
     maquina_id: int | None = None,
     requisito_tag: str | None = None,
     mensagem: str | None = None,
+    entrada: dict[str, Any] | None = None,
+    origem: str | None = None,
 ) -> dict[str, Any]:
     """Dispara um novo job (status ``pendente``) para um processo.
 
     - ``maquina_id``: direciona o job para uma máquina específica.
     - ``requisito_tag``: exige que a máquina que pegar o job tenha essa tag (pool).
+    - ``entrada``: dados do evento que disparou o job (webhook, arquivo, e-mail, API);
+      chegam ao robô no parâmetro ``entrada`` (ou ``agente.entrada()``).
+    - ``origem``: de onde veio (``painel``, ``api:<chave>``, ``webhook:<id>``...).
     """
     tag = requisito_tag.strip() if isinstance(requisito_tag, str) and requisito_tag.strip() else None
+    if entrada is not None and not isinstance(entrada, dict):
+        raise ValueError("A entrada do job precisa ser um objeto JSON.")
+    entrada_json = json.dumps(entrada, ensure_ascii=False, default=str) if entrada else None
     with conectar() as conexao:
         cursor = conexao.execute(
             """
-            INSERT INTO jobs (processo_id, maquina_id, requisito_tag, status, mensagem, criado_em)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO jobs
+                (processo_id, maquina_id, requisito_tag, status, mensagem, criado_em,
+                 entrada, origem)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (processo_id, maquina_id, tag, JOB_PENDENTE, mensagem, agora_iso()),
+            (processo_id, maquina_id, tag, JOB_PENDENTE, mensagem, agora_iso(),
+             entrada_json, origem),
         )
         job_id = int(cursor.lastrowid or 0)
     logger.info(f"[lagoa] job #{job_id} criado para o processo {processo_id}")
@@ -623,7 +634,12 @@ def concluir_job(job_id: int, sucesso: bool, mensagem: str | None = None) -> dic
         logger.info(f"[lagoa] job #{job_id} encerrado após cancelamento")
     else:
         logger.info(f"[lagoa] job #{job_id} → {JOB_ROTULO.get(status, status)}")
-    return obter_job(job_id)
+    job = obter_job(job_id)
+    if job and not cancelado:
+        from core.control_room import integracoes
+
+        integracoes.notificar_job(job)
+    return job
 
 
 # ----------------------------------------------------------------------
@@ -2149,6 +2165,8 @@ PERMISSOES_PADRAO: dict[str, str] = {
     "auditoria.exportar": "Exportar auditoria em CSV",
     "relatorios.ver": "Ver relatórios e indicadores",
     "sistema.configurar": "Configurar parâmetros do sistema",
+    "integracoes.gerir": "Gerenciar avisos, gatilhos por evento e chaves de API",
+    "aprovacoes.decidir": "Aprovar ou rejeitar pedidos dos robôs",
 }
 
 
