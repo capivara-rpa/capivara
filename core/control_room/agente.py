@@ -208,6 +208,28 @@ class Agente:
             return False
         return (dados.get("job") or {}).get("status") == "cancelado"
 
+    def enviar_anexo(self, job_id: int, caminho: str | Path, tipo: str = "print") -> bool:
+        """Envia um arquivo (ex.: print do erro) para o detalhe do job na Lagoa."""
+        import base64
+
+        caminho = Path(caminho)
+        if not caminho.is_file():
+            return False
+        try:
+            self._post(
+                f"/api/orq/jobs/{job_id}/anexo",
+                {
+                    "nome": caminho.name,
+                    "tipo": tipo,
+                    "conteudo_base64": base64.b64encode(caminho.read_bytes()).decode(),
+                },
+            )
+        except requests.RequestException as erro:
+            logger.warning(f"Não foi possível enviar o print para a Lagoa: {erro}")
+            return False
+        logger.info(f"Print do erro enviado para o job #{job_id}")
+        return True
+
     def registrar(self) -> None:
         """Registra a máquina na Lagoa."""
         info = f"Python {sys.version.split()[0]}"
@@ -437,6 +459,7 @@ class Agente:
                 return False, MENSAGEM_CANCELADO
             if resultado_path.is_file():
                 dados = json.loads(resultado_path.read_text(encoding="utf-8"))
+                self._print_do_erro = dados.get("print")
                 return bool(dados.get("sucesso")), str(dados.get("mensagem") or "")
             return False, f"O robô terminou sem resultado (código {processo.returncode})."
 
@@ -490,6 +513,7 @@ class Agente:
         sucesso = False
         mensagem = ""
         self._job_foi_cancelado = False
+        self._print_do_erro = None
         variaveis = self._variaveis_do_job(job)
         if variaveis:
             logger.info(
@@ -511,8 +535,12 @@ class Agente:
             mensagem = f"Erro no agente: {erro}"
             logger.error(mensagem)
         finally:
+            if robo.print_do_erro:
+                self._print_do_erro = str(robo.print_do_erro)
             robo.finalizar()
             monitor.parar_captura()
+        if not sucesso and self._print_do_erro and job.get("id"):
+            self.enviar_anexo(job["id"], self._print_do_erro)
 
         # Falhou? Pode ter sido cancelamento: encerrado pelo agente (subprocesso)
         # ou o robô parou sozinho ao ver ``agente.cancelado()`` (mesmo processo).

@@ -30,6 +30,7 @@ __all__ = [
     "sap_s4",
     "seguranca",
     "sistema",
+    "tela",
     "texto",
     "totvs",
     "tracktab",
@@ -45,6 +46,7 @@ __all__ = [
     "api_put",
     "api_upload",
     "Navegador",
+    "capturar_tela_inteira",
     "ClienteOracle",
     "oracle_buscar_fornecedor",
     "oracle_cadastrar_fornecedor_completo",
@@ -94,6 +96,7 @@ _MODULOS = {
     "sap_s4",
     "seguranca",
     "sistema",
+    "tela",
     "texto",
     "totvs",
     "tracktab",
@@ -103,6 +106,7 @@ _MODULOS = {
 }
 
 _FUNCOES = {
+    "capturar_tela_inteira": "core.rpa.tela",
     "ClienteAPI": "core.rpa.api",
     "api_delete": "core.rpa.api",
     "api_download": "core.rpa.api",
