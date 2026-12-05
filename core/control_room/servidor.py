@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import licenca, servico
+from core.control_room import integracoes, licenca, servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -123,6 +123,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/papeis",
     "/api/orq/permissoes",
     "/api/orq/licenca",
+    "/api/orq/integracoes",
 )
 
 
@@ -166,6 +167,9 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     ("/api/orq/triggers", None, "triggers.gerir"),
     ("/api/orq/congelamentos", None, "triggers.gerir"),
     ("/api/orq/fluxos", None, "pdd.gerir"),
+    ("/api/orq/avisos", None, "integracoes.gerir"),
+    ("/api/orq/gatilhos", None, "integracoes.gerir"),
+    ("/api/orq/tokens-api", None, "integracoes.gerir"),
 )
 
 # POST administrativo sem regra explícita: exige a permissão mais restrita
@@ -238,7 +242,13 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 return True
             self._json(401, {"erro": "Token de agente ausente ou inválido."})
             return False
+        self._chave_api = None
         if _exige_sessao(metodo, rota):
+            chave = integracoes.validar_token_api(_token_do_pedido(self.headers))
+            permissao = _permissao_da_rota(metodo, rota)
+            if chave and isinstance(permissao, str) and permissao in chave["permissoes"]:
+                self._chave_api = chave
+                return True
             sessao = self._sessao_atual()
             if sessao is None:
                 self._json(401, {"erro": "Faça login para continuar."})
@@ -344,6 +354,8 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, {"sessoes": servico.listar_sessoes()})
         elif rota == "/api/orq/maquinas":
             self._json(200, {"maquinas": servico.listar_maquinas()})
+        elif rota == "/api/orq/integracoes":
+            self._json(200, integracoes.resumo_integracoes())
         elif rota == "/api/orq/alertas":
             self._json(200, {"alertas": servico.listar_alertas()})
         elif rota == "/api/orq/jobs":
@@ -531,6 +543,14 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if not parse.path.startswith("/api/orq/"):
             self._json(404, {"erro": "Rota não encontrada."})
             return
+        if parse.path.startswith("/api/orq/webhooks/"):
+            # Público: quem conhece o token da URL dispara o gatilho (o token é o segredo).
+            job = integracoes.disparar_webhook(parse.path.rsplit("/", 1)[-1], self._ler_corpo())
+            if job is None:
+                self._json(404, {"erro": "Gatilho não encontrado ou pausado."})
+            else:
+                self._json(202, {"ok": True, "job_id": job.get("id")})
+            return
         if not self._autorizado("POST", parse.path):
             return
         self._atender_post_orq(parse.path, self._ler_corpo())
@@ -637,6 +657,10 @@ class ManipuladorControlRoom(ManipuladorPainel):
         # /api/orq/jobs
         elif partes == ["api", "orq", "jobs"]:
             self._criar_job(corpo)
+        # /api/orq/avisos, /tokens-api, /gatilhos  (+ /<id>/<acao>)
+        elif partes[:3] in (["api", "orq", "avisos"], ["api", "orq", "tokens-api"],
+                            ["api", "orq", "gatilhos"]):
+            self._atender_integracoes(partes[2], partes[3:], corpo)
         # /api/orq/jobs/<id>/<acao>
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "jobs"]:
             self._acao_job(partes[3], partes[4], corpo)
@@ -1338,17 +1362,85 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _criar_job(self, corpo: dict) -> None:
         processo_id = corpo.get("processo_id")
+        if processo_id is None and corpo.get("processo"):
+            processo = servico.obter_processo_por_nome(str(corpo["processo"]))
+            processo_id = processo["id"] if processo else None
         maquina_id = corpo.get("maquina_id")
         if not isinstance(processo_id, int):
-            self._json(400, {"erro": "Informe 'processo_id' (inteiro)."})
+            self._json(400, {"erro": "Informe 'processo_id' (inteiro) ou 'processo' (nome)."})
             return
-        job = servico.criar_job(
-            processo_id,
-            maquina_id,
-            requisito_tag=corpo.get("requisito_tag"),
-            mensagem=corpo.get("mensagem"),
-        )
+        chave = getattr(self, "_chave_api", None)
+        try:
+            job = servico.criar_job(
+                processo_id,
+                maquina_id,
+                requisito_tag=corpo.get("requisito_tag"),
+                mensagem=corpo.get("mensagem"),
+                entrada=corpo.get("entrada"),
+                origem=f"api:{chave['nome']}" if chave else "painel",
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         self._json(201, {"job": job})
+
+    def _atender_integracoes(self, recurso: str, resto: list[str], corpo: dict) -> None:
+        """Avisos, chaves de API e gatilhos por evento (aba Integrações)."""
+        try:
+            if not resto:
+                if recurso == "avisos":
+                    aviso = integracoes.criar_aviso(
+                        corpo.get("nome"), corpo.get("canal"), corpo.get("destino"),
+                        corpo.get("eventos") or [], processo_id=self._inteiro(corpo.get("processo_id")),
+                        segredo=corpo.get("segredo"),
+                    )
+                    self._json(201, {"aviso": aviso})
+                elif recurso == "tokens-api":
+                    sessao = self._sessao_atual() or {}
+                    token = integracoes.criar_token_api(
+                        corpo.get("nome"), corpo.get("permissoes"),
+                        criado_por=(sessao.get("usuario") or {}).get("email"),
+                    )
+                    self._json(201, {"token_api": token})
+                else:
+                    gatilho = integracoes.criar_gatilho(
+                        corpo.get("nome"), corpo.get("tipo"), self._inteiro(corpo.get("processo_id")),
+                        config=corpo.get("config") or {},
+                        maquina_id=self._inteiro(corpo.get("maquina_id")),
+                        requisito_tag=corpo.get("requisito_tag"),
+                    )
+                    self._json(201, {"gatilho": gatilho})
+                return
+            if len(resto) != 2 or not resto[0].isdigit():
+                self._json(404, {"erro": "Rota não encontrada."})
+                return
+            item_id, acao = int(resto[0]), resto[1]
+            if acao == "remover":
+                apagar = {
+                    "avisos": integracoes.apagar_aviso,
+                    "tokens-api": integracoes.revogar_token_api,
+                    "gatilhos": integracoes.apagar_gatilho,
+                }[recurso]
+                if not apagar(item_id):
+                    self._json(404, {"erro": "Não encontrado."})
+                    return
+                self._json(200, {"ok": True})
+            elif acao == "ativo" and recurso in ("avisos", "gatilhos"):
+                ativo = bool(corpo.get("ativo", True))
+                if recurso == "avisos":
+                    self._json(200, {"aviso": integracoes.definir_aviso_ativo(item_id, ativo)})
+                else:
+                    self._json(200, {"gatilho": integracoes.definir_gatilho_ativo(item_id, ativo)})
+            elif acao == "testar" and recurso == "avisos":
+                self._json(200, integracoes.testar_aviso(item_id))
+            elif acao == "verificar" and recurso == "gatilhos":
+                self._json(200, integracoes.verificar_gatilhos_evento(forcar=item_id))
+            else:
+                self._json(404, {"erro": "Ação desconhecida."})
+        except KeyError:
+            self._json(404, {"erro": "Não encontrado."})
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
 
     def _acao_job(self, pedaco_id: str, acao: str, corpo: dict) -> None:
         if not pedaco_id.isdigit():
@@ -1392,6 +1484,8 @@ def _iniciar_agendador() -> None:
         while True:
             try:
                 servico.verificar_triggers()
+                integracoes.verificar_sla()
+                integracoes.verificar_gatilhos_evento()
                 ciclos += 1
                 # A cada ~1h limpa sessões vencidas e expurga auditoria antiga
                 if ciclos % max(1, int(3600 / max(1, INTERVALO_TRIGGERS))) == 0:

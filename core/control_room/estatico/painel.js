@@ -44,6 +44,7 @@ const estado = {
     acessoEditando: null,
     papelEditando: null,
     licenca: null,
+    integracoes: null,
 };
 
 const el = {
@@ -711,7 +712,9 @@ async function atualizarJob(id) {
         <div class="cartao"><span class="rotulo">Início</span>${j.iniciado_em ? hora(j.iniciado_em) : "—"}</div>
         <div class="cartao"><span class="rotulo">Fim</span>${hora(j.finalizado_em)}</div>
         <div class="cartao"><span class="rotulo">Duração</span>${duracao(j.iniciado_em, j.finalizado_em)}</div>
-        ${j.mensagem ? `<div class="job-msg">${escapar(j.mensagem)}</div>` : ""}`;
+        ${j.origem ? `<div class="cartao"><span class="rotulo">Origem</span>${escapar(j.origem)}</div>` : ""}
+        ${j.mensagem ? `<div class="job-msg">${escapar(j.mensagem)}</div>` : ""}
+        ${j.entrada ? `<details class="job-entrada"><summary>Entrada do job</summary><pre>${escapar(formatarEntrada(j.entrada))}</pre></details>` : ""}`;
     const cancelar = (j.status === "pendente" || j.status === "em_execucao")
         ? `<button class="botao-secundario" onclick="cancelarJob(${j.id})">Cancelar job</button>`
         : "";
@@ -742,6 +745,235 @@ function renderTrace(passos) {
         </div>`;
     }).join("");
 }
+
+function formatarEntrada(bruto) {
+    try { return JSON.stringify(JSON.parse(bruto), null, 2); } catch { return String(bruto); }
+}
+
+// ---------- integrações: avisos, gatilhos por evento e chaves de API ----------
+const NOMES_EVENTO = {
+    job_falhou: "Job falhou",
+    job_sla: "Passou do SLA",
+    job_concluido: "Job concluído",
+    aprovacao_pendente: "Aprovação pendente",
+};
+const NOMES_CANAL = { email: "E-mail", teams: "Teams", slack: "Slack", webhook: "Webhook" };
+const NOMES_GATILHO = { webhook: "Webhook", pasta: "Pasta", email: "E-mail" };
+
+async function carregarIntegracoes() {
+    try {
+        estado.integracoes = await buscarJSON("/api/orq/integracoes");
+        renderIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+function opcoesProcessos(vazio) {
+    const opcoes = estado.processos.map((p) => `<option value="${p.id}">${escapar(p.nome)}</option>`).join("");
+    return (vazio ? `<option value="">${escapar(vazio)}</option>` : "") + opcoes;
+}
+
+function renderIntegracoes() {
+    const dados = estado.integracoes;
+    if (!dados) return;
+    const avProcesso = document.getElementById("av-processo");
+    const valorAv = avProcesso.value;
+    avProcesso.innerHTML = opcoesProcessos("todas as automações");
+    avProcesso.value = valorAv;
+    const gtProcesso = document.getElementById("gt-processo");
+    const valorGt = gtProcesso.value;
+    gtProcesso.innerHTML = opcoesProcessos("escolha a automação");
+    gtProcesso.value = valorGt;
+    const eventos = document.getElementById("av-eventos");
+    if (!eventos.children.length) {
+        eventos.innerHTML = Object.entries(NOMES_EVENTO).map(([chave, rotulo]) =>
+            `<label><input type="checkbox" value="${chave}" ${chave === "job_falhou" ? "checked" : ""}> ${rotulo}</label>`).join("");
+    }
+    document.getElementById("av-smtp-aviso").classList.toggle("oculto", dados.smtp_configurado);
+
+    const avisos = document.getElementById("corpo-avisos");
+    avisos.innerHTML = dados.avisos.length ? dados.avisos.map((a) => `
+        <tr>
+            <td>${escapar(a.nome)}<div class="obs">${escapar(a.destino)}</div></td>
+            <td>${escapar(NOMES_CANAL[a.canal] || a.canal)}${a.tem_segredo ? ' <span class="obs">· assinado</span>' : ""}</td>
+            <td>${a.eventos.map((e) => `<span class="tag">${escapar(NOMES_EVENTO[e] || e)}</span>`).join(" ")}</td>
+            <td class="num">${a.ultimo_envio ? haQuanto(a.ultimo_envio) : "nunca"}
+                ${a.ultimo_erro ? `<div class="erro-linha">${escapar(a.ultimo_erro)}</div>` : ""}</td>
+            <td>
+                <button class="acao" data-integ="aviso-testar" data-id="${a.id}">Testar</button>
+                <button class="acao" data-integ="aviso-ativo" data-id="${a.id}" data-ativo="${a.ativo ? 0 : 1}">${a.ativo ? "Pausar" : "Ativar"}</button>
+                <button class="acao" data-integ="aviso-remover" data-id="${a.id}">Remover</button>
+            </td>
+        </tr>`).join("") : `<tr><td colspan="5"><p class="vazio">Nenhum aviso. Crie um acima para saber na hora quando um robô falhar.</p></td></tr>`;
+
+    const gatilhos = document.getElementById("corpo-gatilhos-evento");
+    gatilhos.innerHTML = dados.gatilhos_evento.length ? dados.gatilhos_evento.map((g) => {
+        let detalhe = "";
+        if (g.tipo === "pasta") detalhe = `${g.config.pasta || ""} ${g.config.padrao ? `(${g.config.padrao})` : ""}`;
+        if (g.tipo === "email") detalhe = `${g.config.usuario || ""} @ ${g.config.servidor || ""}`;
+        if (g.tipo === "webhook") detalhe = "POST /api/orq/webhooks/•••• (URL mostrada ao criar)";
+        const status = g.ultimo_erro
+            ? `<div class="erro-linha">${escapar(g.ultimo_erro)}</div>`
+            : (g.ultima_verificacao ? `verificado ${haQuanto(g.ultima_verificacao)}` : "");
+        return `
+        <tr>
+            <td>${escapar(g.nome)}<div class="obs">${escapar(detalhe)}</div></td>
+            <td>${escapar(NOMES_GATILHO[g.tipo] || g.tipo)}</td>
+            <td>${escapar(g.processo_nome || "—")}</td>
+            <td class="num">${g.disparos}</td>
+            <td><span class="badge" style="--cor:${g.ativo ? "#1FA463" : "#8A8378"}"><span class="ponto"></span>${g.ativo ? "ativo" : "pausado"}</span>${status ? `<div class="obs">${status}</div>` : ""}</td>
+            <td>
+                ${g.tipo !== "webhook" ? `<button class="acao" data-integ="gatilho-verificar" data-id="${g.id}">Verificar agora</button>` : ""}
+                <button class="acao" data-integ="gatilho-ativo" data-id="${g.id}" data-ativo="${g.ativo ? 0 : 1}">${g.ativo ? "Pausar" : "Ativar"}</button>
+                <button class="acao" data-integ="gatilho-remover" data-id="${g.id}">Remover</button>
+            </td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="6"><p class="vazio">Nenhum gatilho por evento.</p></td></tr>`;
+
+    const chaves = document.getElementById("corpo-chaves");
+    chaves.innerHTML = dados.tokens_api.length ? dados.tokens_api.map((t) => `
+        <tr>
+            <td>${escapar(t.nome)}</td>
+            <td>${t.permissoes.map((p) => `<span class="tag">${escapar(p)}</span>`).join(" ")}</td>
+            <td class="num">${t.ultimo_uso ? haQuanto(t.ultimo_uso) : "nunca"}</td>
+            <td class="num">${haQuanto(t.criado_em)}</td>
+            <td><button class="acao" data-integ="chave-remover" data-id="${t.id}">Revogar</button></td>
+        </tr>`).join("") : `<tr><td colspan="5"><p class="vazio">Nenhuma chave de API.</p></td></tr>`;
+}
+
+function atualizarCamposAviso() {
+    const canal = document.getElementById("av-canal").value;
+    const destino = document.getElementById("av-destino");
+    destino.placeholder = canal === "email" ? "e-mails, separados por vírgula" : "URL do webhook (https://...)";
+    document.getElementById("av-segredo").classList.toggle("oculto", canal !== "webhook");
+}
+
+function atualizarCamposGatilho() {
+    const tipo = document.getElementById("gt-tipo").value;
+    document.querySelectorAll(".gt-campos").forEach((c) => c.classList.toggle("oculto", c.dataset.tipo !== tipo));
+}
+
+function mostrarSegredoUmaVez(alvo, titulo, valor, dica) {
+    const caixa = document.getElementById(alvo);
+    caixa.innerHTML = `<strong>${escapar(titulo)}</strong>
+        <p class="dica">${escapar(dica)}</p>
+        <code class="token-valor">${escapar(valor)}</code>
+        <button type="button" class="acao" onclick="navigator.clipboard.writeText(${escapar(JSON.stringify(valor))}); avisar('Copiado.', 'ok')">Copiar</button>
+        <button type="button" class="acao" onclick="this.parentElement.classList.add('oculto')">Fechar</button>`;
+    caixa.classList.remove("oculto");
+}
+
+async function criarAviso(evento) {
+    evento.preventDefault();
+    const eventos = [...document.querySelectorAll("#av-eventos input:checked")].map((i) => i.value);
+    const processo = document.getElementById("av-processo").value;
+    try {
+        await enviarJSON("/api/orq/avisos", {
+            nome: document.getElementById("av-nome").value,
+            canal: document.getElementById("av-canal").value,
+            destino: document.getElementById("av-destino").value,
+            segredo: document.getElementById("av-segredo").value || null,
+            processo_id: processo ? Number(processo) : null,
+            eventos,
+        });
+        evento.target.reset();
+        atualizarCamposAviso();
+        avisar("Aviso criado. Use Testar para conferir a entrega.", "ok");
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function criarGatilhoEvento(evento) {
+    evento.preventDefault();
+    const tipo = document.getElementById("gt-tipo").value;
+    const config = {};
+    if (tipo === "pasta") {
+        config.pasta = document.getElementById("gt-pasta").value;
+        config.padrao = document.getElementById("gt-padrao").value || "*";
+    }
+    if (tipo === "email") {
+        config.servidor = document.getElementById("gt-servidor").value;
+        config.usuario = document.getElementById("gt-usuario").value;
+        config.senha = document.getElementById("gt-senha").value;
+        config.filtro_assunto = document.getElementById("gt-filtro").value;
+    }
+    try {
+        const dados = await enviarJSON("/api/orq/gatilhos", {
+            nome: document.getElementById("gt-nome").value,
+            tipo,
+            processo_id: Number(document.getElementById("gt-processo").value) || null,
+            requisito_tag: document.getElementById("gt-tag").value || null,
+            config,
+        });
+        evento.target.reset();
+        atualizarCamposGatilho();
+        if (dados.gatilho?.token) {
+            mostrarSegredoUmaVez("gatilho-novo", "URL do webhook (aparece só agora)",
+                `${location.origin}/api/orq/webhooks/${dados.gatilho.token}`,
+                "Quem tiver esta URL consegue disparar a automação. Faça um POST com JSON: os dados chegam ao robô em entrada.");
+        } else {
+            avisar("Gatilho criado. O que já existe na pasta ou na caixa não dispara.", "ok");
+        }
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function criarChaveApi(evento) {
+    evento.preventDefault();
+    try {
+        const dados = await enviarJSON("/api/orq/tokens-api", { nome: document.getElementById("ch-nome").value });
+        evento.target.reset();
+        mostrarSegredoUmaVez("chave-nova", "Chave de API (aparece só agora)", dados.token_api.token,
+            "Guarde num lugar seguro. Ela dispara e consulta jobs; para revogar, use a tabela abaixo.");
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+async function acaoIntegracao(botao) {
+    const { integ: acao, id, ativo } = botao.dataset;
+    const rotas = {
+        "aviso-testar": [`/api/orq/avisos/${id}/testar`],
+        "aviso-ativo": [`/api/orq/avisos/${id}/ativo`, { ativo: ativo === "1" }],
+        "aviso-remover": [`/api/orq/avisos/${id}/remover`],
+        "gatilho-verificar": [`/api/orq/gatilhos/${id}/verificar`],
+        "gatilho-ativo": [`/api/orq/gatilhos/${id}/ativo`, { ativo: ativo === "1" }],
+        "gatilho-remover": [`/api/orq/gatilhos/${id}/remover`],
+        "chave-remover": [`/api/orq/tokens-api/${id}/remover`],
+    };
+    if (acao.endsWith("remover") && !confirm(acao === "chave-remover"
+        ? "Revogar esta chave? Os sistemas que a usam param de funcionar."
+        : "Remover? Esta ação não pode ser desfeita.")) return;
+    try {
+        const [rota, corpo] = rotas[acao];
+        const resposta = await enviarJSON(rota, corpo || {});
+        if (acao === "aviso-testar") {
+            avisar(resposta.ok ? "Mensagem de teste enviada." : `Falhou: ${resposta.erro}`, resposta.ok ? "ok" : "erro");
+        } else if (acao === "gatilho-verificar") {
+            avisar(`Verificado: ${resposta.disparos} disparo(s)${resposta.erros ? `, ${resposta.erros} erro(s)` : ""}.`, resposta.erros ? "erro" : "ok");
+        }
+        await carregarIntegracoes();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("form-aviso")?.addEventListener("submit", criarAviso);
+document.getElementById("form-gatilho")?.addEventListener("submit", criarGatilhoEvento);
+document.getElementById("form-chave")?.addEventListener("submit", criarChaveApi);
+document.getElementById("av-canal")?.addEventListener("change", atualizarCamposAviso);
+document.getElementById("gt-tipo")?.addEventListener("change", atualizarCamposGatilho);
+document.getElementById("aba-integracoes")?.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("[data-integ]");
+    if (botao) acaoIntegracao(botao);
+});
+atualizarCamposGatilho();
 
 // ---------- licença ----------
 function dataCurta(iso) {
@@ -835,6 +1067,7 @@ const TITULOS = {
     auditoria: ["Auditoria", "Histórico de ações da Lagoa"],
     usuarios: ["Usuários", "Pessoas, papéis e permissões de acesso"],
     licenca: ["Licença", "Plano da instalação, máquinas e validade"],
+    integracoes: ["Integrações", "Avisos, gatilhos por evento e chaves de API"],
 };
 
 // ---------- avisos (no lugar do alert(), que trava a tela) ----------
@@ -872,6 +1105,7 @@ function trocarAba(aba) {
     document.getElementById("resumo")?.classList.toggle("oculto", aba !== "jobs");
     if (el.painelDesempenho) el.painelDesempenho.classList.toggle("oculto", aba !== "jobs");
     if (aba === "agendamentos") aplicarVisaoAgenda();
+    if (aba === "integracoes") carregarIntegracoes();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
         i.classList.toggle("ativo", i.dataset.secao === aba));
     const titulo = TITULOS[aba];
@@ -1466,18 +1700,22 @@ const ROTULO_PERMISSOES = {
     "pacotes.instalar": "Instalar automações",
     "relatorios.ver": "Ver relatórios",
     "sistema.configurar": "Configurar sistema",
+    "integracoes.gerir": "Gerenciar integrações",
+    "aprovacoes.decidir": "Aprovar ou rejeitar pedidos dos robôs",
 };
 const PERFIS_ACESSO = {
     Administrador: Object.keys(ROTULO_PERMISSOES),
     Operador: ["painel.ver", "jobs.ver", "jobs.disparar"],
-    Supervisor: ["painel.ver", "jobs.ver", "jobs.cancelar", "jobs.retry", "relatorios.ver"],
+    Supervisor: ["painel.ver", "jobs.ver", "jobs.cancelar", "jobs.retry", "relatorios.ver",
+        "aprovacoes.decidir"],
     Agendador: ["painel.ver", "processos.ver", "triggers.gerir"],
     "Gestor de filas": ["painel.ver", "jobs.ver", "filas.gerir", "filas.itens_gerir"],
     "Gestor de credenciais": ["painel.ver", "assets.ler", "assets.gerir", "assets.rotacionar",
         "credenciais.ler", "credenciais.rotacionar", "auditoria.ver"],
     Auditor: ["painel.ver", "jobs.ver", "auditoria.ver", "auditoria.exportar", "relatorios.ver"],
     "Gestor de dispositivos": ["painel.ver", "jobs.ver", "jobs.cancelar", "maquinas.gerir"],
-    Desenvolvedor: ["painel.ver", "processos.ver", "processos.gerir", "pdd.gerir", "pacotes.instalar"],
+    Desenvolvedor: ["painel.ver", "processos.ver", "processos.gerir", "pdd.gerir", "pacotes.instalar",
+        "integracoes.gerir"],
     "Somente leitura": ["painel.ver", "jobs.ver", "processos.ver", "relatorios.ver"],
 };
 

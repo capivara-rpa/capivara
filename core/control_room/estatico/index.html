@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=12">
+    <link rel="stylesheet" href="estilo.css?v=13">
 </head>
 <body>
     <div class="layout">
@@ -77,6 +77,12 @@
                         <button type="button" class="nav-link" data-secao="usuarios">
                             <span class="nav-icon">👤</span>
                             <span class="nav-texto">Usuários</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="integracoes">
+                        <button type="button" class="nav-link" data-secao="integracoes">
+                            <span class="nav-icon">🔗</span>
+                            <span class="nav-texto">Integrações</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="licenca">
@@ -537,6 +543,89 @@
                 </div>
             </div>
 
+                            <div class="painel-aba oculto" id="aba-integracoes">
+                                <div class="barra-acoes">
+                                    <div>
+                                        <h4 class="subtitulo">Avisos</h4>
+                                        <span class="dica">Quando um job falha, passa do SLA, termina ou pede aprovação, avise por e-mail, Teams, Slack ou webhook (ex.: Capivara Cloud).</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-aviso">
+                                    <input type="text" id="av-nome" placeholder="nome (ex.: Time de operação)" required style="width:190px">
+                                    <select id="av-canal">
+                                        <option value="email">E-mail</option>
+                                        <option value="teams">Teams</option>
+                                        <option value="slack">Slack</option>
+                                        <option value="webhook">Webhook</option>
+                                    </select>
+                                    <input type="text" id="av-destino" placeholder="e-mails, separados por vírgula" required style="width:260px">
+                                    <select id="av-processo"><option value="">todas as automações</option></select>
+                                    <input type="text" id="av-segredo" placeholder="segredo HMAC (opcional)" style="width:170px" class="oculto">
+                                    <span class="checks-eventos" id="av-eventos"></span>
+                                    <button type="submit" class="botao-primario">Criar aviso</button>
+                                </form>
+                                <p class="dica oculto" id="av-smtp-aviso">Para avisos por e-mail, configure <code>SMTP_SERVIDOR</code>, <code>SMTP_USUARIO</code> e <code>SMTP_SENHA</code> no .env da Lagoa.</p>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Aviso</th><th>Canal</th><th>Eventos</th><th>Último envio</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-avisos"></tbody>
+                                    </table>
+                                </div>
+
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div>
+                                        <h4 class="subtitulo">Gatilhos por evento</h4>
+                                        <span class="dica">Disparam uma automação sozinhos: chamada de webhook, arquivo novo numa pasta ou e-mail novo. Os dados chegam ao robô em <code>entrada</code>.</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-gatilho">
+                                    <input type="text" id="gt-nome" placeholder="nome (ex.: Notas por e-mail)" required style="width:190px">
+                                    <select id="gt-tipo">
+                                        <option value="webhook">Webhook</option>
+                                        <option value="pasta">Pasta</option>
+                                        <option value="email">E-mail (IMAP)</option>
+                                    </select>
+                                    <select id="gt-processo" required></select>
+                                    <input type="text" id="gt-tag" placeholder="tag da máquina (opcional)" style="width:160px">
+                                    <span class="gt-campos" data-tipo="pasta">
+                                        <input type="text" id="gt-pasta" placeholder="pasta no servidor (ex.: /dados/entrada)" style="width:240px">
+                                        <input type="text" id="gt-padrao" placeholder="padrão (ex.: *.pdf)" style="width:120px">
+                                    </span>
+                                    <span class="gt-campos" data-tipo="email">
+                                        <input type="text" id="gt-servidor" placeholder="servidor IMAP" style="width:160px">
+                                        <input type="text" id="gt-usuario" placeholder="usuário" style="width:160px">
+                                        <input type="password" id="gt-senha" placeholder="senha" style="width:130px" autocomplete="new-password">
+                                        <input type="text" id="gt-filtro" placeholder="assunto contém (opcional)" style="width:170px">
+                                    </span>
+                                    <button type="submit" class="botao-primario">Criar gatilho</button>
+                                </form>
+                                <div id="gatilho-novo" class="token-box oculto"></div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Gatilho</th><th>Tipo</th><th>Automação</th><th>Disparos</th><th>Status</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-gatilhos-evento"></tbody>
+                                    </table>
+                                </div>
+
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div>
+                                        <h4 class="subtitulo">Chaves de API</h4>
+                                        <span class="dica">Para outro sistema (ex.: Capivara Cloud) disparar jobs: <code>POST /api/orq/jobs</code> com <code>Authorization: Bearer &lt;chave&gt;</code> e <code>{"processo": "nome", "entrada": {...}}</code>.</span>
+                                    </div>
+                                </div>
+                                <form class="form-linha" id="form-chave">
+                                    <input type="text" id="ch-nome" placeholder="nome (ex.: Capivara Cloud)" required style="width:220px">
+                                    <button type="submit" class="botao-primario">Criar chave</button>
+                                </form>
+                                <div id="chave-nova" class="token-box oculto"></div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Chave</th><th>Permissões</th><th>Último uso</th><th>Criada</th><th>Ações</th></tr></thead>
+                                        <tbody id="corpo-chaves"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
                             <div class="painel-aba oculto" id="aba-licenca">
                                 <div class="barra-acoes">
                                     <div>
@@ -816,6 +905,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=12"></script>
+    <script src="painel.js?v=13"></script>
 </body>
 </html>
