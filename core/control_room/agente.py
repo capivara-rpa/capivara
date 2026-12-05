@@ -168,6 +168,15 @@ class Agente:
         )
         return dados.get("credencial")
 
+    def totp(self, nome: str) -> str | None:
+        """Código de verificação em duas etapas (2FA) de uma credencial do tipo TOTP.
+
+        O segredo fica na Lagoa; o robô recebe só o código atual::
+
+            preencher_campo("#codigo", agente.totp("banco_2fa"))
+        """
+        return self.asset(nome)
+
     def entrada(self) -> dict:
         """Dados do evento que disparou o job (webhook, arquivo, e-mail, API).
 

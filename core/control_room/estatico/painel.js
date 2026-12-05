@@ -1874,7 +1874,7 @@ function renderAssets() {
             <td>${escapar(a.nome)}</td>
             <td>${escapar(a.usuario || "—")}</td>
             <td class="num">${escapar(a.valor ?? "")}</td>
-            <td>${escapar(a.tipo || "segredo")}</td>
+            <td>${escapar(ROTULO_TIPO_ASSET[a.tipo] || a.tipo || "segredo")}</td>
             <td class="num">${a.versao ?? 1}</td>
             <td>${escapar(a.descricao || "—")}</td>
             <td>
@@ -2261,6 +2261,22 @@ async function rotacionarAsset(nome) {
     }
 }
 
+const ROTULO_TIPO_ASSET = { segredo: "segredo", texto: "texto", totp: "código 2FA", externo: "cofre externo" };
+const DICA_TIPO_ASSET = {
+    totp: ["segredo base32 ou otpauth://…", "Cole o segredo que o site mostra ao configurar o 2FA (o texto por trás do QR Code). O robô usa agente.totp(\"nome\") e recebe só o código de 6 dígitos — o segredo não sai da Lagoa."],
+    externo: ["azure://cofre/segredo ou hashicorp://caminho#campo", "O valor fica no cofre da empresa e é buscado na hora (Azure Key Vault ou HashiCorp Vault). Configure o acesso no .env da Lagoa (COFRE_AZURE_* ou COFRE_HASHICORP_*)."],
+};
+
+function atualizarDicaAsset() {
+    const dica = DICA_TIPO_ASSET[el.asTipo.value];
+    el.asValor.placeholder = dica ? dica[0] : "valor/senha";
+    el.asValor.style.width = dica ? "300px" : "150px";
+    const texto = document.getElementById("as-dica");
+    texto.textContent = dica ? dica[1] : "";
+    texto.classList.toggle("oculto", !dica);
+}
+el.asTipo?.addEventListener("change", atualizarDicaAsset);
+
 async function criarAsset(evento) {
     evento.preventDefault();
     const corpo = {
@@ -2274,6 +2290,7 @@ async function criarAsset(evento) {
     try {
         await enviarJSON("/api/orq/assets", corpo);
         el.formAsset.reset();
+        atualizarDicaAsset();
         carregar();
     } catch (erro) {
         avisar("Falha ao salvar asset: " + erro.message);
