@@ -33,8 +33,10 @@ from core.control_room import (
     anexos,
     aprovacoes,
     cofre_externo,
+    comandos,
     integracoes,
     licenca,
+    publicacao,
     roi,
     servico,
 )
@@ -135,6 +137,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/anexos",
     "/api/orq/aprovacoes",
     "/api/orq/roi",
+    "/api/orq/comandos",
 )
 
 
@@ -185,6 +188,7 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     ("/api/orq/aprovacoes", None, "aprovacoes.decidir"),
     ("/api/orq/roi/config", None, ("processos.gerir", "sistema.configurar")),
     ("/api/orq/roi", None, "relatorios.ver"),
+    ("/api/orq/comandos", None, "maquinas.gerir"),
 )
 
 # POST administrativo sem regra explícita: exige a permissão mais restrita
@@ -380,13 +384,43 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, integracoes.resumo_integracoes())
         elif rota == "/api/orq/aprovacoes":
             self._json(200, aprovacoes.listar())
+        elif rota.startswith("/api/orq/comandos/") and rota.endswith("/imagem"):
+            pedaco = rota.split("/")[4]
+            conteudo = comandos.imagem(int(pedaco)) if pedaco.isdigit() else None
+            if conteudo is None:
+                self._json(404, {"erro": "Imagem não encontrada."})
+            else:
+                self._responder(200, conteudo, "image/png")
+        elif rota.startswith("/api/orq/maquinas/") and rota.endswith("/comandos"):
+            nome = unquote(rota[len("/api/orq/maquinas/"):-len("/comandos")])
+            try:
+                self._json(200, {"comandos": comandos.listar(nome), "versao_lagoa": comandos.versao_da_lagoa()})
+            except KeyError:
+                self._json(404, {"erro": "Máquina não encontrada."})
+        elif rota.startswith("/api/orq/processos/") and rota.endswith("/versoes"):
+            pedaco = rota[len("/api/orq/processos/"):-len("/versoes")]
+            dados = publicacao.detalhes(int(pedaco)) if pedaco.isdigit() else None
+            if dados is None:
+                self._json(404, {"erro": "Automação não encontrada."})
+            else:
+                self._json(200, dados)
         elif rota == "/api/orq/roi":
             dias = self._inteiro(self._primeiro(query, "dias")) or 30
             self._json(200, roi.calcular(dias))
         elif rota.startswith("/api/orq/agente/"):
             # /api/orq/agente/<maquina>/aprovacoes/<id>  (o robô consulta a decisão)
             partes = rota.strip("/").split("/")
-            if len(partes) == 6 and partes[4] == "aprovacoes" and partes[5].isdigit():
+            if len(partes) == 6 and partes[4] == "pacotes" and partes[5].isdigit():
+                conteudo = publicacao.arquivo_publicado(int(partes[5]))
+                if conteudo is None:
+                    self._json(404, {"erro": "Robô sem versão publicada."})
+                else:
+                    self._responder(200, conteudo, "application/zip")
+            elif len(partes) == 5 and partes[4] == "comandos":
+                self._json(200, {"comandos": comandos.entregar(unquote(partes[3]))})
+            elif len(partes) == 5 and partes[4] == "atualizacao":
+                self._responder(200, comandos.pacote_de_atualizacao(), "application/zip")
+            elif len(partes) == 6 and partes[4] == "aprovacoes" and partes[5].isdigit():
                 aprovacao = aprovacoes.obter(int(partes[5]))
                 if aprovacao is None:
                     self._json(404, {"erro": "Aprovação não encontrada."})
@@ -869,6 +903,54 @@ class ManipuladorControlRoom(ManipuladorPainel):
             and partes[4] in ("editar", "remover")
         ):
             self._acao_maquina(unquote(partes[3]), partes[4], corpo)
+        # /api/orq/maquinas/<nome>/comandos  (ver tela, reiniciar, atualizar agente)
+        elif len(partes) == 5 and partes[:3] == ["api", "orq", "maquinas"] and partes[4] == "comandos":
+            sessao = self._sessao_atual() or {}
+            try:
+                comando = comandos.criar(
+                    unquote(partes[3]), str(corpo.get("tipo") or ""),
+                    criado_por=(sessao.get("usuario") or {}).get("email") or "painel",
+                )
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            except KeyError:
+                self._json(404, {"erro": "Máquina não encontrada."})
+                return
+            self._json(201, {"comando": comando})
+        # /api/orq/processos/<id>/versoes/<versao>/publicar  (rollback)
+        elif (
+            len(partes) == 7 and partes[:3] == ["api", "orq", "processos"]
+            and partes[4] == "versoes" and partes[6] == "publicar" and partes[3].isdigit()
+        ):
+            registro = publicacao.publicar(int(partes[3]), unquote(partes[5]))
+            if registro is None:
+                self._json(404, {"erro": "Versão não encontrada."})
+                return
+            sessao = self._sessao_atual() or {}
+            servico.registrar_auditoria(
+                "publicar_versao", recurso=f"processo:{partes[3]}",
+                ator=(sessao.get("usuario") or {}).get("email") or "painel",
+                detalhe=f"versao={registro['versao']}",
+            )
+            self._json(200, {"versao": registro["versao"]})
+        # /api/orq/agente/<nome>/comandos/<id>  (resultado do comando)
+        elif len(partes) == 6 and partes[:3] == ["api", "orq", "agente"] and partes[4] == "comandos":
+            if not partes[5].isdigit():
+                self._json(400, {"erro": "Id de comando inválido."})
+                return
+            try:
+                comando = comandos.concluir(
+                    int(partes[5]), unquote(partes[3]), bool(corpo.get("ok")),
+                    mensagem=corpo.get("mensagem"), imagem_base64=corpo.get("imagem_base64"),
+                )
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            except KeyError:
+                self._json(404, {"erro": "Comando não encontrado."})
+                return
+            self._json(200, {"comando": comando})
         # /api/orq/maquinas/<nome>/instalador (ZIP com token embutido)
         elif (
             len(partes) == 5
@@ -1200,7 +1282,10 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(400, {"erro": "Informe 'maquina'."})
             return
         try:
-            self._json(200, servico.reservar_item_e_job(nome_fila, maquina))
+            resposta = servico.reservar_item_e_job(nome_fila, maquina)
+            if isinstance(resposta, dict) and resposta.get("job"):
+                resposta["job"]["pacote"] = publicacao.pacote_publicado(resposta["job"].get("processo_id"))
+            self._json(200, resposta)
         except ValueError as erro:
             self._json(403, {"erro": str(erro), "licenca": licenca.status()})
 
@@ -1599,10 +1684,22 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 maquina = servico.registrar_maquina(
                     nome, tags=corpo.get("tags"), ip=corpo.get("ip"), info=corpo.get("info")
                 )
-                self._json(200, {"maquina": maquina})
+                comandos.registrar_versao_agente(nome, corpo.get("versao_agente"))
+                self._json(200, {"maquina": maquina, "versao_lagoa": comandos.versao_da_lagoa()})
             elif acao == "proximo":
                 job = servico.reservar_proximo_job(nome)
-                self._json(200, {"job": job})
+                if job:
+                    job["pacote"] = publicacao.pacote_publicado(job.get("processo_id"))
+                self._json(200, {"job": job, "comandos": comandos.entregar(nome)})
+            elif acao == "robos":
+                try:
+                    publicacao.registrar_versao_na_maquina(
+                        nome, int(corpo.get("processo_id") or 0), corpo.get("versao"), corpo.get("sha256")
+                    )
+                except KeyError:
+                    self._json(404, {"erro": "Máquina não encontrada."})
+                    return
+                self._json(200, {"ok": True})
             elif acao == "aprovacao":
                 try:
                     aprovacao = aprovacoes.pedir(

@@ -317,6 +317,7 @@ async function carregar() {
             permissoes: dados.permissoes || [],
             alertas: dados.alertas || [],
             aprovacoesPendentes: dados.aprovacoes_pendentes || 0,
+            publicacao: dados.publicacao || { processos: {}, versao_lagoa: null },
             fluxos: dados.fluxos || [],
             sla: dados.sla || {},
             licenca: dados.licenca || null,
@@ -510,15 +511,22 @@ function renderDispositivos() {
         const acaoToken = m.tem_token
             ? `<button class="acao" data-maq="revogar" data-nome="${nome}">Revogar token</button>`
             : `<button class="acao" data-maq="token" data-nome="${nome}">Gerar token</button>`;
+        const versaoLagoa = estado.publicacao?.versao_lagoa;
+        const desatualizado = m.versao_agente && versaoLagoa && !String(m.versao_agente).endsWith("+binario")
+            && m.versao_agente !== versaoLagoa;
+        const versao = m.versao_agente
+            ? `<div class="obs">agente ${escapar(m.versao_agente)}${desatualizado ? ' <span class="tag atencao">desatualizado</span>' : ""}</div>`
+            : "";
         return `
             <tr>
-                <td>${nome}${m.info ? `<div class="obs">${escapar(m.info)}</div>` : ""}</td>
+                <td>${nome}${m.info ? `<div class="obs">${escapar(m.info)}</div>` : ""}${versao}</td>
                 <td><span class="badge" style="--cor:${m.cor}"><span class="ponto"></span>
                     ${escapar(info.rotulo || m.estado)}</span></td>
                 <td>${m.tags ? escapar(m.tags) : "—"}</td>
                 <td class="num">${m.ultima_atividade ? haQuanto(m.ultima_atividade) : "nunca"}</td>
                 <td>${token}</td>
                 <td>
+                    <button class="acao" data-maq="comandos" data-nome="${nome}">Tela e agente</button>
                     <button class="acao" data-maq="editar" data-nome="${nome}">Editar</button>
                     <button class="acao" data-maq="instalador" data-nome="${nome}">Baixar instalador</button>
                     ${acaoToken}
@@ -1275,6 +1283,116 @@ document.getElementById("cap-instalar")?.addEventListener("click", async () => {
 document.getElementById("cap-fechar")?.addEventListener("click", () =>
     document.getElementById("captura-previa").classList.add("oculto"));
 
+// ---------- versões publicadas (rollback) ----------
+async function abrirVersoes(processoId) {
+    estado.processoVersoes = processoId;
+    const dialogo = document.getElementById("dialog-versoes");
+    try {
+        const dados = await buscarJSON(`/api/orq/processos/${processoId}/versoes`);
+        document.getElementById("versoes-processo").textContent = dados.nome;
+        document.getElementById("corpo-versoes").innerHTML = dados.versoes.map((v) => `
+            <tr>
+                <td><strong>v${escapar(v.versao)}</strong>${v.versao === dados.versao_publicada ? ' <span class="tag ok">publicada</span>' : ""}</td>
+                <td class="obs" title="${escapar(v.sha256)}">#${escapar(v.sha256.slice(0, 10))}</td>
+                <td>${escapar(dataHoraCurta(v.criado_em))}</td>
+                <td>${v.versao === dados.versao_publicada ? "" : `<button class="acao" data-publicar="${escapar(v.versao)}">Publicar esta</button>`}</td>
+            </tr>`).join("");
+        document.getElementById("corpo-versoes-maquinas").innerHTML = dados.maquinas.length ? dados.maquinas.map((m) => `
+            <tr>
+                <td>${escapar(m.maquina)}</td>
+                <td>v${escapar(m.versao || "—")}</td>
+                <td><span class="badge" style="--cor:${m.em_dia ? "#1FA463" : "#E0A400"}"><span class="ponto"></span>${m.em_dia ? "em dia" : "atualiza no próximo job"}</span></td>
+                <td>${escapar(haQuanto(m.atualizado_em))}</td>
+            </tr>`).join("")
+            : `<tr><td colspan="4" class="vazio">Nenhuma máquina rodou este robô ainda.</td></tr>`;
+        if (!dialogo.open) dialogo.showModal();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("corpo-versoes")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-publicar]");
+    if (!botao) return;
+    const versao = botao.dataset.publicar;
+    if (!confirm(`Publicar a versão ${versao}? As máquinas passam a usá-la no próximo job.`)) return;
+    try {
+        await enviarJSON(`/api/orq/processos/${estado.processoVersoes}/versoes/${encodeURIComponent(versao)}/publicar`, {});
+        avisar(`Versão ${versao} publicada.`, "ok");
+        await carregar();
+        await abrirVersoes(estado.processoVersoes);
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+// ---------- tela e agente da máquina ----------
+const SITUACAO_COMANDO = {
+    pendente: ["aguardando o agente", "#8A8378"], enviado: ["em execução", "#E0A400"],
+    concluido: ["concluído", "#1FA463"], falhou: ["falhou", "#C0392B"], expirado: ["expirou", "#8A8378"],
+};
+
+async function carregarComandos() {
+    const nome = estado.maquinaAberta;
+    if (!nome) return;
+    const dados = await buscarJSON(`/api/orq/maquinas/${encodeURIComponent(nome)}/comandos`);
+    const maquina = estado.maquinas.find((m) => m.nome === nome) || {};
+    document.getElementById("maquina-versao").textContent = maquina.versao_agente
+        ? `Agente ${maquina.versao_agente} · Lagoa ${dados.versao_lagoa}`
+        : `Lagoa ${dados.versao_lagoa} · o agente informa a versão ao reconectar.`;
+    const ultimoPrint = dados.comandos.find((c) => c.tipo === "print_tela" && c.tem_imagem);
+    const tela = document.getElementById("maquina-tela");
+    const fonte = ultimoPrint ? `/api/orq/comandos/${ultimoPrint.id}/imagem` : "";
+    if (tela.dataset.fonte !== fonte) {
+        tela.dataset.fonte = fonte;
+        tela.innerHTML = fonte ? `<a href="${fonte}" target="_blank" rel="noopener"><img src="${fonte}" alt="Tela da máquina ${escapar(nome)}"></a>
+            <span class="obs">capturada ${escapar(haQuanto(ultimoPrint.concluido_em))}</span>` : "";
+    }
+    document.getElementById("corpo-comandos").innerHTML = dados.comandos.length ? dados.comandos.map((c) => {
+        const [rotulo, cor] = SITUACAO_COMANDO[c.status] || [c.status, "#8A8378"];
+        return `<tr>
+            <td>${escapar(c.rotulo)}</td>
+            <td><span class="badge" style="--cor:${cor}"><span class="ponto"></span>${rotulo}</span></td>
+            <td class="obs">${escapar(c.resultado?.mensagem || "—")}</td>
+            <td>${escapar(haQuanto(c.criado_em))}</td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="4" class="vazio">Nenhum comando enviado ainda.</td></tr>`;
+}
+
+async function abrirMaquina(nome) {
+    estado.maquinaAberta = nome;
+    document.getElementById("maquina-nome").textContent = nome;
+    document.getElementById("maquina-tela").innerHTML = "";
+    document.getElementById("maquina-tela").dataset.fonte = "";
+    const dialogo = document.getElementById("dialog-maquina");
+    try {
+        await carregarComandos();
+        if (!dialogo.open) dialogo.showModal();
+    } catch (erro) {
+        avisar(erro.message);
+        return;
+    }
+    clearInterval(estado.timerComandos);
+    estado.timerComandos = setInterval(() => {
+        if (!dialogo.open) { clearInterval(estado.timerComandos); estado.maquinaAberta = null; return; }
+        carregarComandos().catch(() => { /* tenta de novo no próximo ciclo */ });
+    }, 2000);
+}
+
+document.getElementById("dialog-maquina")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-comando]");
+    if (!botao || !estado.maquinaAberta) return;
+    const tipo = botao.dataset.comando;
+    if (tipo !== "print_tela" && !confirm(`${botao.textContent} em ${estado.maquinaAberta}? Se houver um job rodando, o agente espera ele terminar.`)) return;
+    try {
+        await enviarJSON(`/api/orq/maquinas/${encodeURIComponent(estado.maquinaAberta)}/comandos`, { tipo });
+        avisar("Comando enviado. O agente executa na próxima consulta (entre um job e outro).", "ok");
+        await carregarComandos();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
 // ---------- licença ----------
 function dataCurta(iso) {
     if (!iso) return "—";
@@ -1796,15 +1914,20 @@ function renderAutomacoes() {
             : "";
         const qtdVars = Object.keys(p.variaveis || {}).length;
         const btnVariaveis = `<button class="acao" onclick="abrirVariaveis(${Number(p.id)})">Variáveis${qtdVars ? ` (${qtdVars})` : ""}</button>`;
+        const pub = (estado.publicacao?.processos || {})[p.id];
+        const versao = pub
+            ? `<div class="obs">v${escapar(pub.versao || "—")}${pub.maquinas ? ` · ${pub.em_dia}/${pub.maquinas} máquina(s) em dia` : " · nenhuma máquina rodou ainda"}</div>`
+            : "";
+        const btnVersoes = pub ? `<button class="acao" onclick="abrirVersoes(${Number(p.id)})">Versões</button>` : "";
         return `
         <tr>
-            <td>${escapar(p.nome)}</td>
+            <td>${escapar(p.nome)}${versao}</td>
             <td>${escapar(p.descricao || "—")}</td>
             <td class="obs">${escapar(p.fluxo || "")}</td>
             <td>${Number(p.usa_navegador) ? "sim" : "não"}</td>
             <td>${origemTxt}</td>
             <td>${btnVariaveis}</td>
-            <td>${btnAtualizar}<button class="acao perigo" onclick="removerAutomacao('${escapar(p.nome)}')">Remover</button></td>
+            <td>${btnVersoes}${btnAtualizar}<button class="acao perigo" onclick="removerAutomacao('${escapar(p.nome)}')">Remover</button></td>
         </tr>`;
     }).join("");
 }
@@ -2919,6 +3042,7 @@ if (el.dispositivos) {
             editar: editarMaquina,
             instalador: (nome) => baixarInstalador(nome),
             remover: removerMaquina,
+            comandos: abrirMaquina,
         };
         const acao = acoes[botao.dataset.maq];
         if (acao) acao(botao.dataset.nome);

@@ -439,6 +439,16 @@ CREATE TABLE IF NOT EXISTS comandos_maquina (
     concluido_em TEXT
 );
 
+CREATE TABLE IF NOT EXISTS maquina_robos (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    maquina_id    INTEGER NOT NULL,
+    processo_id   INTEGER NOT NULL,
+    versao        TEXT,
+    sha256        TEXT,
+    atualizado_em TEXT    NOT NULL,
+    UNIQUE (maquina_id, processo_id)
+);
+
 CREATE TABLE IF NOT EXISTS processo_versoes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     processo_id INTEGER NOT NULL,
@@ -731,7 +741,7 @@ def apagar_tudo() -> None:
     with conectar() as conexao:
         for tabela in (
             "configuracoes", "avisos", "tokens_api", "gatilhos_evento", "gatilhos_vistos",
-            "aprovacoes", "anexos", "comandos_maquina", "processo_versoes",
+            "aprovacoes", "anexos", "comandos_maquina", "processo_versoes", "maquina_robos",
         ):
             conexao.execute(f"DELETE FROM {tabela}")  # noqa: S608 - nomes fixos
         conexao.execute("DELETE FROM licenca")

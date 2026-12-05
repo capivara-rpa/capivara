@@ -28,6 +28,7 @@ parâmetros opcionais (o agente injeta o que a função declarar)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -57,6 +58,7 @@ from core.robo import Robo  # noqa: E402
 from settings.parametros import (  # noqa: E402
     AGENTE_INTERVALO_CANCELAMENTO,
     AGENTE_ISOLAR_ROBOS,
+    AGENTE_SINCRONIZAR_ROBOS,
     LAGOA_TOKEN,
     LAGOA_URL,
     PASTA_ROBOS,
@@ -291,9 +293,147 @@ class Agente:
         info = f"Python {sys.version.split()[0]}"
         self._post(
             f"/api/orq/agente/{self.maquina}/registrar",
-            {"tags": self.tags, "ip": self._ip, "info": info},
+            {"tags": self.tags, "ip": self._ip, "info": info, "versao_agente": self.versao_agente},
         )
         logger.success(f"Agente registrado como '{self.maquina}' (tag: {self.tags or '-'})")
+
+    @property
+    def versao_agente(self) -> str:
+        if getattr(sys, "frozen", False):
+            from capivara_rpa import __version__
+
+            return f"{__version__}+binario"
+        from core.control_room.comandos import calcular_versao
+
+        return calcular_versao(RAIZ_PROJETO)
+
+    # ------------------------------------------------------------------ robôs publicados
+    def sincronizar_robo(self, job: dict, pasta_robos: Path | None = None) -> bool:
+        """Baixa a versão publicada do robô do job, se a cópia local for outra.
+
+        Devolve ``True`` se atualizou. Falhas de rede não impedem o job: ele roda com
+        a cópia local (se existir) e o aviso fica no log.
+        """
+        pacote = job.get("pacote") or {}
+        if not (pacote.get("nome") and pacote.get("sha256")) or not AGENTE_SINCRONIZAR_ROBOS:
+            return False
+        from core.control_room import pacote as pacotes
+        from core.control_room.publicacao import manifesto_local
+
+        base = Path(pasta_robos or PASTA_ROBOS)
+        pasta = base / pacote["nome"]
+        atualizou = False
+        if manifesto_local(pasta).get("sha256") != pacote["sha256"]:
+            try:
+                resposta = requests.get(
+                    f"{self.base}/api/orq/agente/{self.maquina}/pacotes/{job['processo_id']}",
+                    timeout=120, headers=self._cabecalhos(),
+                )
+                resposta.raise_for_status()
+                if hashlib.sha256(resposta.content).hexdigest() != pacote["sha256"]:
+                    raise ValueError("pacote recebido não confere com o sha256 publicado")
+                pasta = pacotes.sincronizar_zip(resposta.content, pacote["nome"], base)
+            except (requests.RequestException, ValueError, OSError) as erro:
+                logger.warning(f"Não foi possível atualizar o robô '{pacote['nome']}': {erro}")
+                return False
+            (pasta / ".capivara-pacote.json").write_text(
+                json.dumps({"versao": pacote.get("versao"), "sha256": pacote["sha256"]}), encoding="utf-8"
+            )
+            logger.success(f"Robô '{pacote['nome']}' atualizado para a versão {pacote.get('versao')}")
+            atualizou = True
+        try:
+            self._post(
+                f"/api/orq/agente/{self.maquina}/robos",
+                {"processo_id": job["processo_id"], "versao": pacote.get("versao"), "sha256": pacote["sha256"]},
+            )
+        except requests.RequestException:
+            pass
+        return atualizou
+
+    # ------------------------------------------------------------------ comandos do painel
+    def processar_comandos(self, pendentes: list[dict] | None) -> None:
+        """Executa os comandos do painel (ver tela, reiniciar, atualizar)."""
+        for comando in pendentes or []:
+            tipo = comando.get("tipo")
+            reiniciar = False
+            corpo: dict = {"ok": False, "mensagem": ""}
+            try:
+                if tipo == "print_tela":
+                    corpo = self._comando_print()
+                elif tipo == "reiniciar_agente":
+                    corpo, reiniciar = {"ok": True, "mensagem": "Reiniciando o agente."}, True
+                elif tipo == "atualizar_agente":
+                    corpo = self._comando_atualizar()
+                    reiniciar = corpo["ok"]
+                else:
+                    corpo["mensagem"] = f"Comando desconhecido: {tipo}"
+            except Exception as erro:  # noqa: BLE001 - comando nunca derruba o agente
+                corpo = {"ok": False, "mensagem": str(erro)[:300]}
+            logger.info(f"Comando '{tipo}': {corpo.get('mensagem') or ('ok' if corpo.get('ok') else 'falhou')}")
+            try:
+                self._post(f"/api/orq/agente/{self.maquina}/comandos/{comando['id']}", corpo)
+            except requests.RequestException as erro:
+                logger.warning(f"Não foi possível devolver o comando #{comando['id']}: {erro}")
+            if reiniciar:
+                self._reiniciar()
+
+    def _comando_print(self) -> dict:
+        import base64
+
+        from core.rpa.tela import capturar_tela_inteira
+
+        with tempfile.TemporaryDirectory(prefix="capi-tela-") as tmp:
+            caminho = capturar_tela_inteira(Path(tmp) / "tela.png")
+            if caminho is None:
+                return {"ok": False, "mensagem": "Sem sessão gráfica para capturar a tela."}
+            return {
+                "ok": True,
+                "mensagem": "Tela capturada.",
+                "imagem_base64": base64.b64encode(caminho.read_bytes()).decode(),
+            }
+
+    def _comando_atualizar(self, raiz: Path | None = None) -> dict:
+        import io
+        import zipfile
+
+        from core.control_room.comandos import PREFIXOS_CODIGO
+
+        raiz = Path(raiz or RAIZ_PROJETO)
+        if getattr(sys, "frozen", False):
+            return {"ok": False, "mensagem": "Agente em binário: atualize baixando o instalador novo."}
+        if (raiz / ".git").exists():
+            return {"ok": False, "mensagem": "Pasta de desenvolvimento (git): atualize com git pull."}
+        resposta = requests.get(
+            f"{self.base}/api/orq/agente/{self.maquina}/atualizacao", timeout=120, headers=self._cabecalhos()
+        )
+        resposta.raise_for_status()
+        arquivos = 0
+        with zipfile.ZipFile(io.BytesIO(resposta.content)) as zipado:
+            for info in zipado.infolist():
+                nome = info.filename.replace("\\", "/")
+                if info.is_dir() or not nome.startswith(PREFIXOS_CODIGO) or ".." in nome.split("/"):
+                    continue
+                destino = raiz / nome
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                temporario = destino.with_name(destino.name + ".novo")
+                temporario.write_bytes(zipado.read(info))
+                os.replace(temporario, destino)
+                arquivos += 1
+        return {"ok": True, "mensagem": f"{arquivos} arquivo(s) atualizados; reiniciando."}
+
+    def _reiniciar(self) -> None:
+        """Troca o processo atual por um agente novo (mesmos argumentos)."""
+        logger.warning("Reiniciando o agente...")
+        if getattr(sys, "frozen", False):
+            os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+        ambiente_novo = dict(os.environ)
+        ambiente_novo["PYTHONPATH"] = os.pathsep.join(
+            [str(RAIZ_PROJETO), *[c for c in ambiente_novo.get("PYTHONPATH", "").split(os.pathsep) if c]]
+        )
+        os.chdir(RAIZ_PROJETO)
+        os.execve(
+            sys.executable, [sys.executable, "-m", "core.control_room.agente", *sys.argv[1:]], ambiente_novo
+        )
 
     @property
     def _ip(self) -> str:
@@ -308,7 +448,9 @@ class Agente:
         if self.fila:
             return self.ciclo_fila()
 
-        job = self._post(f"/api/orq/agente/{self.maquina}/proximo").get("job")
+        resposta = self._post(f"/api/orq/agente/{self.maquina}/proximo")
+        self.processar_comandos(resposta.get("comandos"))
+        job = resposta.get("job")
         if not job:
             return False
 
@@ -324,6 +466,10 @@ class Agente:
 
     def ciclo_fila(self) -> bool:
         """Consome o próximo item de uma fila como um job (estilo filas de RPA)."""
+        try:
+            self.processar_comandos(self._get(f"/api/orq/agente/{self.maquina}/comandos").get("comandos"))
+        except requests.RequestException:
+            pass
         resposta = self._post(
             f"/api/orq/filas/{quote(self.fila)}/proximo", {"maquina": self.maquina}
         )
@@ -379,6 +525,7 @@ class Agente:
         """
         self._job_atual = job
         self._entrada_atual = entrada_do_job(job)
+        self.sincronizar_robo(job)
         try:
             return self._executar_fluxo(job, item)
         finally:
