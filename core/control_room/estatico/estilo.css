@@ -2180,3 +2180,44 @@ input[type="file"]::file-selector-button:hover {
 .job-anexos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; margin-top: 6px; }
 .job-anexos .rotulo { width: 100%; }
 .job-anexos img { max-width: 320px; max-height: 200px; border-radius: 8px; border: 1px solid var(--borda, #EAE3D8); box-shadow: 0 6px 16px -10px rgba(0,0,0,.4); }
+
+/* ---------- aprovações ---------- */
+.nav-contador {
+    margin-left: auto;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #E0A400;
+    color: #0E1411;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.lista-aprovacoes { display: grid; gap: 12px; }
+.cartao-aprovacao {
+    border: 1px solid var(--card-border);
+    border-left: 4px solid #E0A400;
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 10px;
+    background: var(--card-bg);
+}
+.cartao-aprovacao header { display: grid; gap: 4px; }
+.cartao-aprovacao header strong { font-size: 15px; }
+.cartao-aprovacao .detalhe { margin: 0; white-space: pre-wrap; color: var(--text-secondary); }
+.cartao-aprovacao textarea {
+    width: 100%;
+    resize: vertical;
+    font: inherit;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: inherit;
+}
+.cartao-aprovacao footer { display: flex; align-items: center; gap: 10px; }
+.cartao-aprovacao footer .obs { margin-right: auto; }
