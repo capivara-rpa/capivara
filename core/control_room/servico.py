@@ -1403,7 +1403,23 @@ def documento_pdd(fluxo_id: int) -> dict[str, Any] | None:
 # ----------------------------------------------------------------------
 ASSET_SEGREDO = "segredo"
 ASSET_TEXTO = "texto"
-ASSET_TIPOS = (ASSET_SEGREDO, ASSET_TEXTO)
+ASSET_TOTP = "totp"  # segredo do 2FA; o robô recebe só o código atual
+ASSET_EXTERNO = "externo"  # referência a Azure Key Vault / HashiCorp Vault
+ASSET_TIPOS = (ASSET_SEGREDO, ASSET_TEXTO, ASSET_TOTP, ASSET_EXTERNO)
+_ASSET_CIFRADOS = (ASSET_SEGREDO, ASSET_TOTP)
+
+
+def _validar_valor_asset(tipo: str, valor: str) -> str:
+    """Confere segredos TOTP e referências externas antes de gravar."""
+    if tipo == ASSET_TOTP:
+        from core.rpa.totp import ler_segredo_totp
+
+        ler_segredo_totp(valor)
+    elif tipo == ASSET_EXTERNO:
+        from core.control_room import cofre_externo
+
+        return cofre_externo.validar_referencia(valor)
+    return valor
 
 ACAO_CRIAR = "criar"
 ACAO_LER = "ler"
@@ -1565,7 +1581,8 @@ def criar_asset(
     tipo = (tipo or (ASSET_SEGREDO if secreto else ASSET_TEXTO)).lower()
     if tipo not in ASSET_TIPOS:
         tipo = ASSET_SEGREDO if secreto else ASSET_TEXTO
-    secreto = tipo == ASSET_SEGREDO
+    secreto = tipo in _ASSET_CIFRADOS
+    valor = _validar_valor_asset(tipo, valor)
     valor_guardado = cofre.cifrar(valor) if secreto else valor
     momento = agora_iso()
     existente = obter_asset_por_nome(nome)
@@ -1620,6 +1637,7 @@ def rotacionar_asset(
     if not existente:
         return None
     secreto = bool(existente["secreto"])
+    novo_valor = _validar_valor_asset(existente.get("tipo") or "", novo_valor)
     valor_guardado = cofre.cifrar(novo_valor) if secreto else novo_valor
     nova_versao = int(existente.get("versao") or 1) + 1
     momento = agora_iso()
@@ -1700,6 +1718,23 @@ def obter_asset(
         return None
     if asset["secreto"]:
         asset["valor"] = cofre.decifrar(asset["valor"])
+    if asset.get("tipo") == ASSET_TOTP:
+        from core.rpa.totp import gerar_codigo_totp, segundos_para_trocar_totp
+
+        segredo = asset["valor"]
+        asset["valor"] = gerar_codigo_totp(segredo)
+        asset["valido_por"] = segundos_para_trocar_totp(segredo)
+    elif asset.get("tipo") == ASSET_EXTERNO:
+        from core.control_room import cofre_externo
+
+        try:
+            asset["valor"] = cofre_externo.resolver(asset["valor"])
+        except cofre_externo.ErroCofreExterno as erro:
+            registrar_auditoria(
+                ACAO_LER, recurso=f"asset:{nome}", ator=ator, resultado="erro",
+                detalhe=f"cofre externo: {erro}"[:300], ip=ip, user_agent=user_agent,
+            )
+            raise
     if auditar:
         registrar_auditoria(
             ACAO_LER, recurso=f"asset:{nome}", ator=ator, resultado="ok",

@@ -511,13 +511,16 @@
                     <input type="text" id="as-nome" placeholder="nome (ex.: portal)" required style="width:160px">
                     <input type="text" id="as-usuario" placeholder="usuário (opcional)" style="width:150px">
                     <input type="text" id="as-valor" placeholder="valor/senha" required style="width:150px">
-                    <select id="as-tipo" style="width:110px">
+                    <select id="as-tipo" style="width:150px">
                         <option value="segredo">segredo</option>
                         <option value="texto">texto</option>
+                        <option value="totp">código 2FA (TOTP)</option>
+                        <option value="externo">cofre externo</option>
                     </select>
                     <input type="text" id="as-desc" placeholder="descrição (opcional)" style="width:160px">
                     <button type="submit" class="botao-primario">Salvar</button>
                 </form>
+                <p class="dica oculto" id="as-dica"></p>
                 <div class="tabela-envolucro">
                     <table class="tabela">
                         <thead>
@@ -972,6 +975,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=16"></script>
+    <script src="painel.js?v=17"></script>
 </body>
 </html>

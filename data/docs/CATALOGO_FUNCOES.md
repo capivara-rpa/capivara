@@ -519,6 +519,30 @@ def meu_fluxo(agente):
   automaticamente (`core/logger.py`). O painel exporta CSV
   (`GET /api/orq/auditoria/exportar`) e expurga os antigos
   (`POST /api/orq/auditoria/expurgar`; retenção `RETENCAO_AUDITORIA_DIAS`).
+- **Código 2FA (tipo `totp`)**: guarde o segredo do autenticador (base32 ou
+  `otpauth://totp/...`). O robô chama `agente.totp("banco_2fa")` (ou `agente.asset`) e
+  recebe só o código de 6 dígitos atual — o segredo não sai da Lagoa.
+- **Cofre externo (tipo `externo`)**: o valor é uma referência buscada na hora, com cache
+  de `COFRE_EXTERNO_CACHE_SEGUNDOS`: `azure://<key-vault>/<segredo>[/<versao>]`
+  (`COFRE_AZURE_TENANT_ID`/`CLIENT_ID`/`CLIENT_SECRET`) ou
+  `hashicorp://<caminho-da-api>#<campo>`, ex.: `secret/data/erp#senha`
+  (`COFRE_HASHICORP_URL`/`TOKEN`/`NAMESPACE`). Falha do cofre responde 502 e fica na auditoria.
+
+## 🔑 Código 2FA (TOTP) — `from core.rpa import gerar_codigo_totp` (`core/rpa/totp.py`)
+
+| Função | O que faz |
+|---|---|
+| `gerar_codigo_totp(segredo, momento=None)` | Código atual do autenticador (RFC 6238; SHA1/256/512, 6–8 dígitos) |
+| `segundos_para_trocar_totp(segredo, momento=None)` | Quantos segundos o código atual ainda vale |
+| `ler_segredo_totp(segredo)` | Valida e interpreta base32 ou `otpauth://totp/...` (`ValueError` se inválido) |
+
+```python
+from core.rpa import gerar_codigo_totp, segundos_para_trocar_totp
+
+if segundos_para_trocar_totp(SEGREDO) < 5:   # evita digitar um código quase vencido
+    esperar(5)
+preencher_campo("#codigo", gerar_codigo_totp(SEGREDO))
+```
 
 ---
 
@@ -732,6 +756,16 @@ seguranca.mascarar_segredo("123456")   # '****56'
 | `pasta_temporaria()` | Pasta temp do SO |
 | `esperar_arquivo(caminho, tempo_max=60)` / `esperar_pasta(...)` | Aguarda aparecer |
 | `notificar_desktop(titulo, mensagem)` / `tocar_som()` | Aviso nativo |
+
+## 📸 Tela — `from core.rpa import capturar_tela_inteira` (`core/rpa/tela.py`)
+
+| Função | O que faz |
+|---|---|
+| `capturar_tela_inteira(destino=None, tempo_max=20)` | PNG da tela inteira (macOS `screencapture`, Windows PowerShell, Linux gnome-screenshot/import/scrot); `None` sem sessão gráfica |
+
+Quando um fluxo falha, o `Robo` já tira um print sozinho (do navegador; da tela inteira
+com `PRINT_TELA_INTEIRA_NO_ERRO=true`) e o agente anexa ao job na Lagoa
+(`PRINT_NO_ERRO=false` desliga).
 
 ## 🔔 Notificações — `from core.rpa import notificacoes` (`core/rpa/notificacoes.py`)
 

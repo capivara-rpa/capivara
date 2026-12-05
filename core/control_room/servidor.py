@@ -29,7 +29,15 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import anexos, aprovacoes, integracoes, licenca, roi, servico
+from core.control_room import (
+    anexos,
+    aprovacoes,
+    cofre_externo,
+    integracoes,
+    licenca,
+    roi,
+    servico,
+)
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -464,7 +472,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _obter_asset(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         nome = unquote(rota[len("/api/orq/assets/"):])
-        asset = servico.obter_asset(nome, auditar=True, **self._contexto(query))
+        try:
+            asset = servico.obter_asset(nome, auditar=True, **self._contexto(query))
+        except cofre_externo.ErroCofreExterno as erro:
+            self._json(502, {"erro": f"Cofre externo: {erro}"})
+            return
         if asset is None:
             self._json(404, {"erro": "Asset não encontrado."})
         else:
@@ -472,7 +484,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
 
     def _obter_credencial(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         nome = unquote(rota[len("/api/orq/credenciais/"):])
-        credencial = servico.obter_credencial(nome, **self._contexto(query))
+        try:
+            credencial = servico.obter_credencial(nome, **self._contexto(query))
+        except cofre_externo.ErroCofreExterno as erro:
+            self._json(502, {"erro": f"Cofre externo: {erro}"})
+            return
         if credencial is None:
             self._json(404, {"erro": "Credencial não encontrada."})
         else:
@@ -1293,16 +1309,20 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if not nome:
             self._json(400, {"erro": "Informe 'nome' do asset."})
             return
-        asset = servico.criar_asset(
-            nome,
-            corpo.get("valor") or "",
-            secreto=bool(corpo.get("secreto", True)),
-            descricao=corpo.get("descricao"),
-            tipo=corpo.get("tipo"),
-            usuario=corpo.get("usuario"),
-            pasta=corpo.get("pasta"),
-            ator=corpo.get("ator"),
-        )
+        try:
+            asset = servico.criar_asset(
+                nome,
+                corpo.get("valor") or "",
+                secreto=bool(corpo.get("secreto", True)),
+                descricao=corpo.get("descricao"),
+                tipo=corpo.get("tipo"),
+                usuario=corpo.get("usuario"),
+                pasta=corpo.get("pasta"),
+                ator=corpo.get("ator"),
+            )
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         self._json(201, {"asset": {**asset, "valor": "••••••••" if asset.get("secreto") else asset.get("valor")}})
 
     def _rotacionar_asset(self, nome: str, corpo: dict) -> None:
@@ -1310,7 +1330,11 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if "valor" not in corpo:
             self._json(400, {"erro": "Informe 'valor' (novo segredo)."})
             return
-        asset = servico.rotacionar_asset(nome, corpo.get("valor") or "", ator=corpo.get("ator"))
+        try:
+            asset = servico.rotacionar_asset(nome, corpo.get("valor") or "", ator=corpo.get("ator"))
+        except ValueError as erro:
+            self._json(400, {"erro": str(erro)})
+            return
         if asset is None:
             self._json(404, {"erro": "Asset não encontrado."})
             return
