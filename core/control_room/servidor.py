@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import anexos, aprovacoes, integracoes, licenca, servico
+from core.control_room import anexos, aprovacoes, integracoes, licenca, roi, servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -126,6 +126,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/integracoes",
     "/api/orq/anexos",
     "/api/orq/aprovacoes",
+    "/api/orq/roi",
 )
 
 
@@ -173,6 +174,8 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     ("/api/orq/gatilhos", None, "integracoes.gerir"),
     ("/api/orq/tokens-api", None, "integracoes.gerir"),
     ("/api/orq/aprovacoes", None, "aprovacoes.decidir"),
+    ("/api/orq/roi/config", None, ("processos.gerir", "sistema.configurar")),
+    ("/api/orq/roi", None, "relatorios.ver"),
 )
 
 # POST administrativo sem regra explícita: exige a permissão mais restrita
@@ -368,6 +371,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, integracoes.resumo_integracoes())
         elif rota == "/api/orq/aprovacoes":
             self._json(200, aprovacoes.listar())
+        elif rota == "/api/orq/roi":
+            dias = self._inteiro(self._primeiro(query, "dias")) or 30
+            self._json(200, roi.calcular(dias))
         elif rota.startswith("/api/orq/agente/"):
             # /api/orq/agente/<maquina>/aprovacoes/<id>  (o robô consulta a decisão)
             partes = rota.strip("/").split("/")
@@ -684,6 +690,14 @@ class ManipuladorControlRoom(ManipuladorPainel):
         elif partes[:3] in (["api", "orq", "avisos"], ["api", "orq", "tokens-api"],
                             ["api", "orq", "gatilhos"]):
             self._atender_integracoes(partes[2], partes[3:], corpo)
+        # /api/orq/roi/config  (custo/hora e minutos manuais por automação)
+        elif partes == ["api", "orq", "roi", "config"]:
+            try:
+                self._json(200, roi.configurar(corpo.get("custo_hora"), corpo.get("minutos")))
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+            except KeyError:
+                self._json(404, {"erro": "Automação não encontrada."})
         # /api/orq/aprovacoes/<id>/decidir
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "aprovacoes"] and partes[4] == "decidir":
             self._decidir_aprovacao(partes[3], corpo)

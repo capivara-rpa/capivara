@@ -2221,3 +2221,32 @@ input[type="file"]::file-selector-button:hover {
 }
 .cartao-aprovacao footer { display: flex; align-items: center; gap: 10px; }
 .cartao-aprovacao footer .obs { margin-right: auto; }
+
+/* ---------- resultados (ROI) ---------- */
+.roi-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.roi-custo { align-items: center; }
+.roi-custo label { font-size: 13px; color: var(--text-secondary); }
+.roi-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+.roi-cartao {
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    background: var(--card-bg);
+    display: grid;
+    gap: 4px;
+}
+.roi-cartao .rotulo { font-size: 13px; color: var(--text-secondary); }
+.roi-cartao .valor { font-size: 28px; font-weight: 700; color: var(--text-primary); }
+.roi-cartao.destaque .valor { font-size: 40px; }
+.roi-cartao.destaque { border-left: 4px solid var(--primary); }
+.roi-grafico { border: 1px solid var(--card-border); border-radius: 12px; padding: 14px 16px; background: var(--card-bg); }
+.roi-serie svg { width: 100%; height: auto; display: block; }
+.roi-serie .grade { stroke: var(--card-border); stroke-width: 1; }
+.roi-serie .eixo { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.roi-serie .coluna { fill: var(--primary); }
+.roi-serie .alvo:hover .coluna { fill: var(--primary-hover); }
+.tabela-roi .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tabela-roi .roi-minutos { width: 80px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--card-border); background: transparent; color: inherit; font: inherit; text-align: right; }
+.roi-barra-h { display: flex; align-items: center; gap: 8px; min-width: 180px; }
+.roi-barra-h span { display: block; height: 10px; min-width: 0; border-radius: 0 4px 4px 0; background: var(--primary); }
+.roi-barra-h em { font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }

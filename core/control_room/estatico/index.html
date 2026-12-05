@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=14">
+    <link rel="stylesheet" href="estilo.css?v=15">
 </head>
 <body>
     <div class="layout">
@@ -29,6 +29,12 @@
                         <button type="button" class="nav-link" data-secao="jobs">
                             <span class="nav-icon">▤</span>
                             <span class="nav-texto">Lagoa</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="resultados">
+                        <button type="button" class="nav-link" data-secao="resultados">
+                            <span class="nav-icon">📈</span>
+                            <span class="nav-texto">Resultados</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="dispositivos">
@@ -550,6 +556,41 @@
                 </div>
             </div>
 
+                            <div class="painel-aba oculto" id="aba-resultados">
+                                <div class="barra-acoes roi-barra">
+                                    <div class="segmentado" role="group" aria-label="Período" id="roi-periodo">
+                                        <button type="button" class="botao-secundario" data-dias="7">7 dias</button>
+                                        <button type="button" class="botao-secundario ativo" data-dias="30">30 dias</button>
+                                        <button type="button" class="botao-secundario" data-dias="90">90 dias</button>
+                                        <button type="button" class="botao-secundario" data-dias="365">12 meses</button>
+                                    </div>
+                                    <form class="form-linha roi-custo" id="form-roi-custo">
+                                        <label for="roi-custo-hora">Custo da hora de uma pessoa (R$)</label>
+                                        <input type="text" inputmode="decimal" id="roi-custo-hora" placeholder="ex.: 45,00" style="width:110px">
+                                        <button type="submit" class="botao-secundario">Salvar</button>
+                                    </form>
+                                </div>
+                                <div class="roi-cartoes" id="roi-cartoes"></div>
+                                <p class="dica oculto" id="roi-sem-minutos"></p>
+                                <section class="roi-grafico">
+                                    <h4 class="subtitulo">Horas economizadas por dia</h4>
+                                    <div id="roi-serie" class="roi-serie"></div>
+                                </section>
+                                <div class="barra-acoes" style="margin-top:24px;justify-content:space-between;align-items:flex-end">
+                                    <div>
+                                        <h4 class="subtitulo">Por automação</h4>
+                                        <span class="dica">Informe quantos minutos uma pessoa leva para fazer <strong>uma unidade</strong> do trabalho (um item da fila ou uma execução).</span>
+                                    </div>
+                                    <button type="button" class="botao-primario" id="roi-salvar-minutos">Salvar minutos</button>
+                                </div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela tabela-roi">
+                                        <thead><tr><th>Automação</th><th>Min. por unidade</th><th>Execuções</th><th>Sucesso</th><th>Unidades</th><th>Horas economizadas</th><th>Valor</th></tr></thead>
+                                        <tbody id="corpo-roi"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
                             <div class="painel-aba oculto" id="aba-aprovacoes">
                                 <div class="barra-acoes">
                                     <div>
@@ -931,6 +972,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=15"></script>
+    <script src="painel.js?v=16"></script>
 </body>
 </html>
