@@ -2256,3 +2256,13 @@ input[type="file"]::file-selector-button:hover {
 .captura-topo { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--card-border); flex-wrap: wrap; }
 .captura-topo .obs { margin-right: auto; }
 .captura-previa pre { margin: 0; padding: 14px; max-height: 360px; overflow: auto; font-family: "JetBrains Mono", monospace; font-size: 12px; line-height: 1.5; }
+
+/* ---------- versões publicadas e tela da máquina ---------- */
+.tag.ok { background: rgba(31, 164, 99, 0.16); color: var(--success); }
+.tag.atencao { background: rgba(224, 164, 0, 0.18); color: #9A6B00; }
+[data-theme="dark"] .tag.atencao { color: #F0C24B; }
+.maquina-tela { display: grid; gap: 6px; margin: 12px 0; }
+.maquina-tela:empty { display: none; }
+.maquina-tela img { max-width: 100%; max-height: 420px; border-radius: 10px; border: 1px solid var(--card-border); display: block; }
+#corpo-dispositivos td:last-child { white-space: normal; min-width: 260px; }
+#corpo-dispositivos td:last-child .acao { margin: 2px 0; }

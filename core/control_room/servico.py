@@ -2706,6 +2706,12 @@ def _contar_aprovacoes_pendentes() -> int:
     return aprovacoes.contar_pendentes()
 
 
+def _resumo_publicacao() -> dict[str, Any]:
+    from core.control_room import comandos, publicacao
+
+    return {"processos": publicacao.resumo_por_processo(), "versao_lagoa": comandos.versao_da_lagoa()}
+
+
 def montar_painel() -> dict[str, Any]:
     """Payload completo consumido pela Lagoa."""
     return {
@@ -2727,6 +2733,7 @@ def montar_painel() -> dict[str, Any]:
         },
         "alertas": listar_alertas(),
         "aprovacoes_pendentes": _contar_aprovacoes_pendentes(),
+        "publicacao": _resumo_publicacao(),
         "sla": {
             "limite_segundos": LIMITE_JOB_SEGUNDOS,
             "rotulos": {

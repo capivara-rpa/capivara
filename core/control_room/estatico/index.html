@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=16">
+    <link rel="stylesheet" href="estilo.css?v=18">
 </head>
 <body>
     <div class="layout">
@@ -921,6 +921,51 @@
         </form>
     </dialog>
 
+    <dialog id="dialog-versoes" class="modal modal-larga">
+        <div class="job-detalhe">
+            <div class="modal-topo">
+                <h3>Versões · <span id="versoes-processo">—</span></h3>
+                <button type="button" class="acao" data-fechar="dialog-versoes">Fechar</button>
+            </div>
+            <p class="dica">Os agentes baixam a versão <strong>publicada</strong> antes de cada job. Para voltar atrás, publique uma versão anterior.</p>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Versão</th><th>Conteúdo</th><th>Guardada em</th><th></th></tr></thead>
+                    <tbody id="corpo-versoes"></tbody>
+                </table>
+            </div>
+            <h4 class="subtitulo" style="margin-top:18px">Em cada máquina</h4>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Máquina</th><th>Versão</th><th>Situação</th><th>Conferido</th></tr></thead>
+                    <tbody id="corpo-versoes-maquinas"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="dialog-maquina" class="modal modal-larga">
+        <div class="job-detalhe">
+            <div class="modal-topo">
+                <h3>Máquina · <span id="maquina-nome">—</span></h3>
+                <button type="button" class="acao" data-fechar="dialog-maquina">Fechar</button>
+            </div>
+            <p class="dica" id="maquina-versao"></p>
+            <div class="modal-acoes" style="justify-content:flex-start">
+                <button type="button" class="botao-primario" data-comando="print_tela">Ver a tela agora</button>
+                <button type="button" class="botao-secundario" data-comando="reiniciar_agente">Reiniciar o agente</button>
+                <button type="button" class="botao-secundario" data-comando="atualizar_agente">Atualizar o agente</button>
+            </div>
+            <div id="maquina-tela" class="maquina-tela"></div>
+            <div class="tabela-envolucro">
+                <table class="tabela">
+                    <thead><tr><th>Comando</th><th>Situação</th><th>Resultado</th><th>Quando</th></tr></thead>
+                    <tbody id="corpo-comandos"></tbody>
+                </table>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="dialog-instalador" class="modal">
         <div class="job-detalhe">
             <div class="modal-topo">
@@ -991,6 +1036,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=18"></script>
+    <script src="painel.js?v=19"></script>
 </body>
 </html>

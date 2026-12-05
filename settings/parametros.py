@@ -317,6 +317,9 @@ INSTALAR_DEPENDENCIAS = _como_bool(os.getenv("RPA_INSTALAR_DEPENDENCIAS"), True)
 # (no mesmo processo), útil só para depuração. O binário empacotado do
 # agente sempre roda no mesmo processo (não há interpretador para chamar).
 AGENTE_ISOLAR_ROBOS = _como_bool(os.getenv("AGENTE_ISOLAR_ROBOS"), True)
+# Antes de cada job o agente confere se a Lagoa publicou outra versão do robô e,
+# se sim, baixa o pacote para a sua PASTA_ROBOS (false = robôs só locais).
+AGENTE_SINCRONIZAR_ROBOS = _como_bool(os.getenv("AGENTE_SINCRONIZAR_ROBOS"), True)
 # De quanto em quanto tempo (s) o agente pergunta à Lagoa se o job em
 # execução foi cancelado.
 AGENTE_INTERVALO_CANCELAMENTO = _como_int(os.getenv("AGENTE_INTERVALO_CANCELAMENTO"), 5)
