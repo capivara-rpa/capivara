@@ -1209,6 +1209,72 @@ document.getElementById("roi-salvar-minutos")?.addEventListener("click", () => {
     salvarRoi({ minutos }, "Minutos por unidade salvos.");
 });
 
+// ---------- robô a partir da Capivara Captura ----------
+const captura = { dados: null, nome: null };
+
+function corpoCaptura() {
+    return { captura: captura.dados, nome: document.getElementById("cap-nome").value.trim() || null };
+}
+
+document.getElementById("form-captura")?.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    const arquivo = document.getElementById("cap-arquivo").files[0];
+    if (!arquivo) { avisar("Escolha o JSON exportado pela Capivara Captura."); return; }
+    try {
+        captura.dados = JSON.parse(await arquivo.text());
+    } catch {
+        avisar("Arquivo não é um JSON válido.");
+        return;
+    }
+    try {
+        const resposta = await enviarJSON("/api/orq/captura/gerar", corpoCaptura());
+        const passos = (resposta.arquivos["main.py"].match(/^    navegador\.(?!abrir_url)/gm) || []).length;
+        captura.nome = resposta.nome;
+        document.getElementById("cap-titulo").textContent = resposta.nome;
+        document.getElementById("cap-resumo").textContent = `${passos} passo(s) · revise antes de instalar`;
+        document.getElementById("cap-codigo").textContent = resposta.arquivos["main.py"];
+        document.getElementById("captura-previa").classList.remove("oculto");
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-baixar")?.addEventListener("click", async () => {
+    try {
+        const resposta = await fetch("/api/orq/captura/zip", {
+            method: "POST", cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(corpoCaptura()),
+        });
+        if (!resposta.ok) throw new Error((await resposta.json().catch(() => ({}))).erro || `HTTP ${resposta.status}`);
+        const url = URL.createObjectURL(await resposta.blob());
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${captura.nome || "robo"}.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-instalar")?.addEventListener("click", async () => {
+    try {
+        await enviarJSON("/api/orq/captura/instalar", corpoCaptura());
+        avisar(`Robô "${captura.nome}" instalado. Lembre: cada máquina precisa ter o robô para rodá-lo.`, "ok");
+        document.getElementById("captura-previa").classList.add("oculto");
+        document.getElementById("form-captura").reset();
+        carregar();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+});
+
+document.getElementById("cap-fechar")?.addEventListener("click", () =>
+    document.getElementById("captura-previa").classList.add("oculto"));
+
 // ---------- licença ----------
 function dataCurta(iso) {
     if (!iso) return "—";

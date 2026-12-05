@@ -161,6 +161,7 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     # (prefixo, sufixo obrigatório ou None, permissão)
     ("/api/orq/pacotes", None, "pacotes.instalar"),
     ("/api/orq/automacoes", None, "pacotes.instalar"),
+    ("/api/orq/captura", None, "pacotes.instalar"),
     ("/api/orq/processos", None, "pacotes.instalar"),
     ("/api/orq/jobs/", "/cancelar", "jobs.cancelar"),
     ("/api/orq/jobs", None, "jobs.disparar"),
@@ -706,6 +707,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
         elif partes[:3] in (["api", "orq", "avisos"], ["api", "orq", "tokens-api"],
                             ["api", "orq", "gatilhos"]):
             self._atender_integracoes(partes[2], partes[3:], corpo)
+        # /api/orq/captura/<gerar|zip|instalar>  (robô a partir da Capivara Captura)
+        elif len(partes) == 4 and partes[:3] == ["api", "orq", "captura"]:
+            self._robo_da_captura(partes[3], corpo)
         # /api/orq/roi/config  (custo/hora e minutos manuais por automação)
         elif partes == ["api", "orq", "roi", "config"]:
             try:
@@ -1535,6 +1539,38 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(201, {"anexo": anexo})
         else:
             self._json(404, {"erro": "Ação de job desconhecida."})
+
+    def _robo_da_captura(self, acao: str, corpo: dict) -> None:
+        """Gera um robô (prévia, .zip ou instalação) a partir do JSON da Capivara Captura."""
+        from core.control_room import pacote
+        from core.rpa import tracktab
+        from core.tratador import ErroRPA
+
+        if acao not in ("gerar", "zip", "instalar"):
+            self._json(404, {"erro": "Ação desconhecida."})
+            return
+        captura = corpo.get("captura")
+        if not isinstance(captura, dict):
+            self._json(400, {"erro": "Envie o JSON exportado pela Capivara Captura."})
+            return
+        try:
+            arquivos = tracktab.montar_robo(captura, corpo.get("nome") or None)
+        except ErroRPA as erro:
+            self._json(400, {"erro": str(erro)})
+            return
+        nome = json.loads(arquivos["rpa.json"])["nome"]
+        if acao == "gerar":
+            self._json(200, {"nome": nome, "arquivos": arquivos})
+        elif acao == "zip":
+            self._cabecalhos_extra = [("Content-Disposition", f'attachment; filename="{nome}.zip"')]
+            self._responder(200, tracktab.zip_do_robo(arquivos), "application/zip")
+        else:
+            try:
+                resultado = pacote.instalar_zip(tracktab.zip_do_robo(arquivos))
+            except (ValueError, KeyError) as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            self._json(201, resultado)
 
     def _decidir_aprovacao(self, pedaco: str, corpo: dict) -> None:
         if not pedaco.isdigit():
