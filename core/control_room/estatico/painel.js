@@ -46,6 +46,8 @@ const estado = {
     licenca: null,
     integracoes: null,
     aprovacoes: null,
+    roi: null,
+    roiDias: 30,
     aprovacoesPendentes: 0,
 };
 
@@ -1067,6 +1069,146 @@ document.getElementById("lista-aprovacoes")?.addEventListener("click", async (ev
     await carregarAprovacoes();
 });
 
+// ---------- resultados (ROI) ----------
+const fmtNumero = (valor, casas = 0) => Number(valor || 0).toLocaleString("pt-BR",
+    { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const fmtReais = (valor) => Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL",
+    maximumFractionDigits: Math.abs(valor) >= 1000 ? 0 : 2 });
+const fmtHoras = (horas) => (horas >= 10 ? fmtNumero(horas) : fmtNumero(horas, 1)) + " h";
+
+async function carregarRoi() {
+    try {
+        estado.roi = await buscarJSON(`/api/orq/roi?dias=${estado.roiDias}`);
+        renderRoi();
+    } catch (erro) {
+        if (!String(erro.message).includes("401")) avisar(erro.message);
+    }
+}
+
+function renderRoi() {
+    const dados = estado.roi;
+    if (!dados) return;
+    const t = dados.totais;
+    const custo = document.getElementById("roi-custo-hora");
+    if (document.activeElement !== custo) custo.value = dados.custo_hora ? fmtNumero(dados.custo_hora, 2) : "";
+    document.getElementById("roi-cartoes").innerHTML = `
+        <div class="roi-cartao destaque">
+            <span class="rotulo">Horas economizadas</span>
+            <strong class="valor">${fmtHoras(t.horas_economizadas)}</strong>
+            <span class="obs">≈ ${fmtNumero(t.horas_economizadas / 8, 1)} dias de trabalho de uma pessoa</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Valor economizado</span>
+            <strong class="valor">${dados.custo_hora ? fmtReais(t.valor_economizado) : "—"}</strong>
+            <span class="obs">${dados.custo_hora ? `a ${fmtReais(dados.custo_hora)} por hora` : "informe o custo da hora acima"}</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Execuções</span>
+            <strong class="valor">${fmtNumero(t.execucoes)}</strong>
+            <span class="obs">${t.taxa_sucesso == null ? "sem execuções finalizadas" : `${fmtNumero(t.taxa_sucesso, 1)}% com sucesso`}</span>
+        </div>
+        <div class="roi-cartao">
+            <span class="rotulo">Trabalho feito</span>
+            <strong class="valor">${fmtNumero(t.unidades)}</strong>
+            <span class="obs">unidades em ${fmtHoras(t.horas_robo)} de robô</span>
+        </div>`;
+    const semMinutos = document.getElementById("roi-sem-minutos");
+    semMinutos.classList.toggle("oculto", !dados.sem_minutos.length);
+    semMinutos.textContent = dados.sem_minutos.length
+        ? `Sem minutos por unidade (não entram na conta): ${dados.sem_minutos.join(", ")}.` : "";
+    renderSerieRoi(dados.serie);
+
+    const porId = Object.fromEntries(dados.processos.map((p) => [p.processo_id, p]));
+    const maximo = Math.max(1, ...dados.processos.map((p) => p.horas_economizadas));
+    const linhas = estado.processos.map((p) => porId[p.id] || {
+        processo_id: p.id, nome: p.nome, minutos_manual: Number(p.minutos_manual || 0),
+        execucoes: 0, sucessos: 0, falhas: 0, unidades: 0, horas_economizadas: 0, valor_economizado: 0, taxa_sucesso: null,
+    }).sort((a, b) => b.horas_economizadas - a.horas_economizadas || a.nome.localeCompare(b.nome));
+    const corpo = document.getElementById("corpo-roi");
+    if (corpo.contains(document.activeElement)) return; // não apaga o que está sendo digitado
+    corpo.innerHTML = linhas.length ? linhas.map((p) => `
+        <tr>
+            <td><strong>${escapar(p.nome)}</strong></td>
+            <td><input type="text" inputmode="decimal" class="roi-minutos" data-processo="${p.processo_id}"
+                value="${p.minutos_manual ? fmtNumero(p.minutos_manual, p.minutos_manual % 1 ? 1 : 0) : ""}" placeholder="—" aria-label="Minutos por unidade de ${escapar(p.nome)}"></td>
+            <td class="num">${fmtNumero(p.execucoes)}</td>
+            <td class="num">${p.taxa_sucesso == null ? "—" : `${fmtNumero(p.taxa_sucesso, 0)}%`}</td>
+            <td class="num">${fmtNumero(p.unidades)}</td>
+            <td><div class="roi-barra-h" title="${escapar(p.nome)}: ${fmtHoras(p.horas_economizadas)}">
+                <span style="width:${(100 * p.horas_economizadas / maximo).toFixed(1)}%"></span>
+                <em>${fmtHoras(p.horas_economizadas)}</em></div></td>
+            <td class="num">${dados.custo_hora ? fmtReais(p.valor_economizado) : "—"}</td>
+        </tr>`).join("") : `<tr><td colspan="7" class="vazio">Nenhuma automação cadastrada.</td></tr>`;
+}
+
+function renderSerieRoi(serie) {
+    const area = document.getElementById("roi-serie");
+    const total = serie.reduce((soma, p) => soma + p.horas, 0);
+    if (!total) {
+        area.innerHTML = `<p class="vazio">Sem horas economizadas no período ainda.</p>`;
+        return;
+    }
+    const largura = 900, altura = 180, base = 156, topo = 12, esquerda = 40;
+    const maximo = Math.max(...serie.map((p) => p.horas));
+    const passo = maximo <= 4 ? 1 : Math.ceil(maximo / 4 / 5) * 5 || 1;
+    const teto = Math.ceil(maximo / passo) * passo;
+    const y = (v) => base - (v / teto) * (base - topo);
+    const faixa = (largura - esquerda) / serie.length;
+    const espessura = Math.max(2, Math.min(24, faixa - 2));
+    const grades = [];
+    for (let v = 0; v <= teto; v += passo) {
+        grades.push(`<line x1="${esquerda}" x2="${largura}" y1="${y(v)}" y2="${y(v)}" class="grade"/>
+            <text x="${esquerda - 6}" y="${y(v) + 4}" text-anchor="end" class="eixo">${fmtNumero(v)}</text>`);
+    }
+    const dia = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+    const rotulos = [0, Math.floor(serie.length / 2), serie.length - 1]
+        .map((i) => `<text x="${esquerda + faixa * i + faixa / 2}" y="${altura - 4}" text-anchor="middle" class="eixo">${dia(serie[i].dia)}</text>`);
+    const colunas = serie.map((p, i) => {
+        const x = esquerda + faixa * i + (faixa - espessura) / 2;
+        const h = Math.max(0, base - y(p.horas));
+        const raio = Math.min(4, espessura / 2, h);
+        const forma = h ? `<path d="M${x},${base} V${base - h + raio} q0,-${raio} ${raio},-${raio} H${x + espessura - raio} q${raio},0 ${raio},${raio} V${base} Z" class="coluna"/>` : "";
+        return `<g class="alvo"><title>${dia(p.dia)}: ${fmtHoras(p.horas)}</title>
+            <rect x="${esquerda + faixa * i}" y="${topo}" width="${faixa}" height="${base - topo}" fill="transparent"/>${forma}</g>`;
+    });
+    area.innerHTML = `<svg viewBox="0 0 ${largura} ${altura}" role="img" aria-label="Horas economizadas por dia: ${fmtHoras(total)} no período">
+        ${grades.join("")}${colunas.join("")}${rotulos.join("")}</svg>`;
+}
+
+document.getElementById("roi-periodo")?.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("[data-dias]");
+    if (!botao) return;
+    estado.roiDias = Number(botao.dataset.dias);
+    document.querySelectorAll("#roi-periodo [data-dias]").forEach((b) => b.classList.toggle("ativo", b === botao));
+    carregarRoi();
+});
+
+async function salvarRoi(corpo, mensagem) {
+    try {
+        await enviarJSON("/api/orq/roi/config", corpo);
+        avisar(mensagem, "ok");
+        document.activeElement?.blur();
+        await carregar();
+        await carregarRoi();
+    } catch (erro) {
+        avisar(erro.message);
+    }
+}
+
+document.getElementById("form-roi-custo")?.addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    salvarRoi({ custo_hora: document.getElementById("roi-custo-hora").value.replace(/\./g, "").replace(",", ".") },
+        "Custo da hora salvo.");
+});
+
+document.getElementById("roi-salvar-minutos")?.addEventListener("click", () => {
+    const minutos = {};
+    document.querySelectorAll(".roi-minutos").forEach((campo) => {
+        minutos[campo.dataset.processo] = campo.value.trim() ? campo.value.trim().replace(",", ".") : 0;
+    });
+    salvarRoi({ minutos }, "Minutos por unidade salvos.");
+});
+
 // ---------- licença ----------
 function dataCurta(iso) {
     if (!iso) return "—";
@@ -1161,6 +1303,7 @@ const TITULOS = {
     licenca: ["Licença", "Plano da instalação, máquinas e validade"],
     integracoes: ["Integrações", "Avisos, gatilhos por evento e chaves de API"],
     aprovacoes: ["Aprovações", "Decisões que os robôs aguardam para continuar"],
+    resultados: ["Resultados", "Tempo e dinheiro que as automações devolveram ao time"],
 };
 
 // ---------- avisos (no lugar do alert(), que trava a tela) ----------
@@ -1200,6 +1343,7 @@ function trocarAba(aba) {
     if (aba === "agendamentos") aplicarVisaoAgenda();
     if (aba === "integracoes") carregarIntegracoes();
     if (aba === "aprovacoes") carregarAprovacoes();
+    if (aba === "resultados") carregarRoi();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
         i.classList.toggle("ativo", i.dataset.secao === aba));
     const titulo = TITULOS[aba];
