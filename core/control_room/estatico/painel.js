@@ -714,7 +714,10 @@ async function atualizarJob(id) {
         <div class="cartao"><span class="rotulo">Duração</span>${duracao(j.iniciado_em, j.finalizado_em)}</div>
         ${j.origem ? `<div class="cartao"><span class="rotulo">Origem</span>${escapar(j.origem)}</div>` : ""}
         ${j.mensagem ? `<div class="job-msg">${escapar(j.mensagem)}</div>` : ""}
-        ${j.entrada ? `<details class="job-entrada"><summary>Entrada do job</summary><pre>${escapar(formatarEntrada(j.entrada))}</pre></details>` : ""}`;
+        ${j.entrada ? `<details class="job-entrada"><summary>Entrada do job</summary><pre>${escapar(formatarEntrada(j.entrada))}</pre></details>` : ""}
+        ${(dados.anexos || []).length ? `<div class="job-anexos"><span class="rotulo">Print do erro</span>${dados.anexos.map((a) =>
+            `<a href="/api/orq/anexos/${Number(a.id)}" target="_blank" rel="noopener" title="${escapar(a.nome)}">
+                <img src="/api/orq/anexos/${Number(a.id)}" alt="Print do erro do job" loading="lazy"></a>`).join("")}</div>` : ""}`;
     const cancelar = (j.status === "pendente" || j.status === "em_execucao")
         ? `<button class="botao-secundario" onclick="cancelarJob(${j.id})">Cancelar job</button>`
         : "";

@@ -309,3 +309,9 @@ AGENTE_ISOLAR_ROBOS = _como_bool(os.getenv("AGENTE_ISOLAR_ROBOS"), True)
 # De quanto em quanto tempo (s) o agente pergunta à Lagoa se o job em
 # execução foi cancelado.
 AGENTE_INTERVALO_CANCELAMENTO = _como_int(os.getenv("AGENTE_INTERVALO_CANCELAMENTO"), 5)
+
+# Print automático quando um fluxo falha (vai para o detalhe do job na Lagoa).
+# Com navegador: captura do navegador. Sem navegador, a tela inteira só se
+# PRINT_TELA_INTEIRA_NO_ERRO=true (robôs de dados/API não precisam).
+PRINT_NO_ERRO = _como_bool(os.getenv("PRINT_NO_ERRO"), True)
+PRINT_TELA_INTEIRA_NO_ERRO = _como_bool(os.getenv("PRINT_TELA_INTEIRA_NO_ERRO"), False)

@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import integracoes, licenca, servico
+from core.control_room import anexos, integracoes, licenca, servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -75,7 +75,7 @@ def _rota_de_agente(metodo: str, rota: str) -> bool:
         return False
     if rota.startswith("/api/orq/agente/"):
         return True
-    if rota.startswith("/api/orq/jobs/") and rota.endswith(("/execucao", "/concluir")):
+    if rota.startswith("/api/orq/jobs/") and rota.endswith(("/execucao", "/concluir", "/anexo")):
         return True
     if rota.startswith("/api/orq/itens/") and rota.endswith(("/resultado", "/abandonar")):
         return True
@@ -124,6 +124,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/permissoes",
     "/api/orq/licenca",
     "/api/orq/integracoes",
+    "/api/orq/anexos",
 )
 
 
@@ -354,6 +355,13 @@ class ManipuladorControlRoom(ManipuladorPainel):
             self._json(200, {"sessoes": servico.listar_sessoes()})
         elif rota == "/api/orq/maquinas":
             self._json(200, {"maquinas": servico.listar_maquinas()})
+        elif rota.startswith("/api/orq/anexos/"):
+            pedaco = rota.rsplit("/", 1)[-1]
+            arquivo = anexos.obter_arquivo(int(pedaco)) if pedaco.isdigit() else None
+            if arquivo is None:
+                self._json(404, {"erro": "Anexo não encontrado."})
+            else:
+                self._responder(200, arquivo[0], arquivo[1])
         elif rota == "/api/orq/integracoes":
             self._json(200, integracoes.resumo_integracoes())
         elif rota == "/api/orq/alertas":
@@ -485,7 +493,7 @@ class ManipuladorControlRoom(ManipuladorPainel):
         if job is None:
             self._json(404, {"erro": "Job não encontrado."})
         else:
-            self._json(200, {"job": job})
+            self._json(200, {"job": job, "anexos": anexos.listar_anexos(int(pedaco))})
 
     def _obter_fluxo(self, rota: str, query: dict[str, list[str]] | None = None) -> None:
         partes = rota.strip("/").split("/")  # api / orq / fluxos / <id> [/ pdd]
@@ -1457,6 +1465,18 @@ class ManipuladorControlRoom(ManipuladorPainel):
             sucesso = bool(corpo.get("sucesso"))
             job = servico.concluir_job(job_id, sucesso, corpo.get("mensagem"))
             self._json(200, {"job": job})
+        elif acao == "anexo":
+            try:
+                anexo = anexos.salvar_anexo(
+                    job_id, corpo.get("nome"), corpo.get("conteudo_base64"), corpo.get("tipo") or "print"
+                )
+            except KeyError:
+                self._json(404, {"erro": "Job não encontrado."})
+                return
+            except ValueError as erro:
+                self._json(400, {"erro": str(erro)})
+                return
+            self._json(201, {"anexo": anexo})
         else:
             self._json(404, {"erro": "Ação de job desconhecida."})
 

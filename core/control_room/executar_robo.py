@@ -72,6 +72,8 @@ def executar(cfg: dict) -> dict:
                 entrada=cfg.get("entrada") or {},
             )
         finally:
+            if robo.print_do_erro:
+                resultado["print"] = str(robo.print_do_erro)
             robo.finalizar()
         resultado["sucesso"] = bool(ok)
         resultado["mensagem"] = "Executado com sucesso" if ok else "Fluxo retornou falha"
