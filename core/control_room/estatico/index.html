@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="estilo.css?v=13">
+    <link rel="stylesheet" href="estilo.css?v=14">
 </head>
 <body>
     <div class="layout">
@@ -77,6 +77,13 @@
                         <button type="button" class="nav-link" data-secao="usuarios">
                             <span class="nav-icon">👤</span>
                             <span class="nav-texto">Usuários</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" data-secao="aprovacoes">
+                        <button type="button" class="nav-link" data-secao="aprovacoes">
+                            <span class="nav-icon">✋</span>
+                            <span class="nav-texto">Aprovações</span>
+                            <span class="nav-contador oculto" id="contador-aprovacoes">0</span>
                         </button>
                     </li>
                     <li class="nav-item" data-secao="integracoes">
@@ -543,6 +550,25 @@
                 </div>
             </div>
 
+                            <div class="painel-aba oculto" id="aba-aprovacoes">
+                                <div class="barra-acoes">
+                                    <div>
+                                        <h4 class="subtitulo">Aguardando decisão</h4>
+                                        <span class="dica">O robô pausa com <code>agente.pedir_aprovacao("...")</code> e continua com a sua resposta. Sem resposta até o prazo, vale como "não".</span>
+                                    </div>
+                                </div>
+                                <div class="lista-aprovacoes" id="lista-aprovacoes"></div>
+                                <div class="barra-acoes" style="margin-top:28px">
+                                    <div><h4 class="subtitulo">Histórico</h4></div>
+                                </div>
+                                <div class="tabela-envolucro">
+                                    <table class="tabela">
+                                        <thead><tr><th>Pedido</th><th>Automação</th><th>Decisão</th><th>Quem</th><th>Quando</th></tr></thead>
+                                        <tbody id="corpo-aprovacoes"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
                             <div class="painel-aba oculto" id="aba-integracoes">
                                 <div class="barra-acoes">
                                     <div>
@@ -905,6 +931,6 @@
         </form>
     </dialog>
 
-    <script src="painel.js?v=13"></script>
+    <script src="painel.js?v=15"></script>
 </body>
 </html>

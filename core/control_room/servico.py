@@ -2665,6 +2665,12 @@ def resumo() -> dict[str, Any]:
     }
 
 
+def _contar_aprovacoes_pendentes() -> int:
+    from core.control_room import aprovacoes
+
+    return aprovacoes.contar_pendentes()
+
+
 def montar_painel() -> dict[str, Any]:
     """Payload completo consumido pela Lagoa."""
     return {
@@ -2685,6 +2691,7 @@ def montar_painel() -> dict[str, Any]:
             for fila in _listar_filas_brutas()
         },
         "alertas": listar_alertas(),
+        "aprovacoes_pendentes": _contar_aprovacoes_pendentes(),
         "sla": {
             "limite_segundos": LIMITE_JOB_SEGUNDOS,
             "rotulos": {
@@ -2751,7 +2758,8 @@ def revisao() -> str:
                  FROM (SELECT ativo, nome FROM filas ORDER BY id)) AS fa,
               (SELECT COUNT(*) FROM usuarios) AS nu,
               (SELECT COUNT(*) FROM papeis) AS np,
-              (SELECT COALESCE(MAX(COALESCE(ultima_execucao, '')), '') FROM triggers) AS tt
+              (SELECT COALESCE(MAX(COALESCE(ultima_execucao, '')), '') FROM triggers) AS tt,
+              (SELECT COUNT(*) || ':' || COALESCE(SUM(status = 'pendente'), 0) FROM aprovacoes) AS apr
             """
         ).fetchone()
     return ":".join(str(linha[chave]) for chave in linha.keys())

@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlparse
 from loguru import logger
 
 from core.control_room import instalador as instalador_agente
-from core.control_room import anexos, integracoes, licenca, servico
+from core.control_room import anexos, aprovacoes, integracoes, licenca, servico
 from core.control_room.atualizador import iniciar_atualizador, verificar_atualizacoes
 from core.control_room.banco import iniciar_banco as iniciar_banco_orq
 from core.monitor.banco import iniciar_banco as iniciar_banco_monitor
@@ -66,7 +66,7 @@ def _rota_de_agente(metodo: str, rota: str) -> bool:
     chamam — registrar/buscar job, reportar execução, ler assets — pedem token.
     """
     if metodo == "GET":
-        if rota.startswith("/api/orq/credenciais/"):
+        if rota.startswith(("/api/orq/credenciais/", "/api/orq/agente/")):
             return True
         if rota.startswith("/api/orq/assets/"):
             return not rota.endswith(("/versoes", "/auditoria"))
@@ -125,6 +125,7 @@ _PREFIXOS_SENSIVEIS = (
     "/api/orq/licenca",
     "/api/orq/integracoes",
     "/api/orq/anexos",
+    "/api/orq/aprovacoes",
 )
 
 
@@ -171,6 +172,7 @@ _PERMISSOES_POR_PREFIXO: tuple[tuple[str, str | None, Permissao], ...] = (
     ("/api/orq/avisos", None, "integracoes.gerir"),
     ("/api/orq/gatilhos", None, "integracoes.gerir"),
     ("/api/orq/tokens-api", None, "integracoes.gerir"),
+    ("/api/orq/aprovacoes", None, "aprovacoes.decidir"),
 )
 
 # POST administrativo sem regra explícita: exige a permissão mais restrita
@@ -364,6 +366,19 @@ class ManipuladorControlRoom(ManipuladorPainel):
                 self._responder(200, arquivo[0], arquivo[1])
         elif rota == "/api/orq/integracoes":
             self._json(200, integracoes.resumo_integracoes())
+        elif rota == "/api/orq/aprovacoes":
+            self._json(200, aprovacoes.listar())
+        elif rota.startswith("/api/orq/agente/"):
+            # /api/orq/agente/<maquina>/aprovacoes/<id>  (o robô consulta a decisão)
+            partes = rota.strip("/").split("/")
+            if len(partes) == 6 and partes[4] == "aprovacoes" and partes[5].isdigit():
+                aprovacao = aprovacoes.obter(int(partes[5]))
+                if aprovacao is None:
+                    self._json(404, {"erro": "Aprovação não encontrada."})
+                else:
+                    self._json(200, {"aprovacao": aprovacao})
+            else:
+                self._json(404, {"erro": "Rota não encontrada."})
         elif rota == "/api/orq/alertas":
             self._json(200, {"alertas": servico.listar_alertas()})
         elif rota == "/api/orq/jobs":
@@ -669,6 +684,9 @@ class ManipuladorControlRoom(ManipuladorPainel):
         elif partes[:3] in (["api", "orq", "avisos"], ["api", "orq", "tokens-api"],
                             ["api", "orq", "gatilhos"]):
             self._atender_integracoes(partes[2], partes[3:], corpo)
+        # /api/orq/aprovacoes/<id>/decidir
+        elif len(partes) == 5 and partes[:3] == ["api", "orq", "aprovacoes"] and partes[4] == "decidir":
+            self._decidir_aprovacao(partes[3], corpo)
         # /api/orq/jobs/<id>/<acao>
         elif len(partes) == 5 and partes[:3] == ["api", "orq", "jobs"]:
             self._acao_job(partes[3], partes[4], corpo)
@@ -1480,6 +1498,27 @@ class ManipuladorControlRoom(ManipuladorPainel):
         else:
             self._json(404, {"erro": "Ação de job desconhecida."})
 
+    def _decidir_aprovacao(self, pedaco: str, corpo: dict) -> None:
+        if not pedaco.isdigit():
+            self._json(400, {"erro": "Id de aprovação inválido."})
+            return
+        sessao = self._sessao_atual() or {}
+        por = (sessao.get("usuario") or {}).get("email") or "painel"
+        try:
+            aprovacao = aprovacoes.decidir(
+                int(pedaco), bool(corpo.get("aprovado")), por=por, comentario=corpo.get("comentario")
+            )
+        except ValueError as erro:
+            self._json(409, {"erro": str(erro)})
+            return
+        if aprovacao is None:
+            self._json(404, {"erro": "Aprovação não encontrada."})
+            return
+        servico.registrar_auditoria(
+            "aprovacao." + aprovacao["status"], recurso=f"aprovacao:{aprovacao['id']}", ator=por
+        )
+        self._json(200, {"aprovacao": aprovacao})
+
     def _acao_agente(self, nome: str, acao: str, corpo: dict) -> None:
         try:
             if acao == "registrar":
@@ -1490,6 +1529,19 @@ class ManipuladorControlRoom(ManipuladorPainel):
             elif acao == "proximo":
                 job = servico.reservar_proximo_job(nome)
                 self._json(200, {"job": job})
+            elif acao == "aprovacao":
+                try:
+                    aprovacao = aprovacoes.pedir(
+                        corpo.get("titulo"),
+                        detalhe=corpo.get("detalhe"),
+                        job_id=self._inteiro(corpo.get("job_id")),
+                        maquina=nome,
+                        expira_segundos=self._inteiro(corpo.get("expira_segundos")),
+                    )
+                except ValueError as erro:
+                    self._json(400, {"erro": str(erro)})
+                    return
+                self._json(201, {"aprovacao": aprovacao})
             else:
                 self._json(404, {"erro": "Ação de agente desconhecida."})
         except ValueError as erro:

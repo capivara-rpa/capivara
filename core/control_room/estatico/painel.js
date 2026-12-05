@@ -45,6 +45,8 @@ const estado = {
     papelEditando: null,
     licenca: null,
     integracoes: null,
+    aprovacoes: null,
+    aprovacoesPendentes: 0,
 };
 
 const el = {
@@ -312,6 +314,7 @@ async function carregar() {
             papeis: dados.papeis || [],
             permissoes: dados.permissoes || [],
             alertas: dados.alertas || [],
+            aprovacoesPendentes: dados.aprovacoes_pendentes || 0,
             fluxos: dados.fluxos || [],
             sla: dados.sla || {},
             licenca: dados.licenca || null,
@@ -340,6 +343,8 @@ async function carregar() {
         renderFluxos();
         renderSla();
         renderLicenca();
+        renderContadorAprovacoes();
+        if (estado.aba === "aprovacoes") carregarAprovacoes();
         preencherProcessosSelects();
         if (estado.visaoAgenda === "calendario") {
             carregarCalendario().catch(() => { /* mantém o último render */ });
@@ -978,6 +983,90 @@ document.getElementById("aba-integracoes")?.addEventListener("click", (evento) =
 });
 atualizarCamposGatilho();
 
+// ---------- aprovações ----------
+const ROTULO_APROVACAO = {
+    aprovado: ["Aprovado", "#1FA463"],
+    rejeitado: ["Rejeitado", "#C0392B"],
+    expirado: ["Expirado", "#8A8378"],
+};
+
+function dataHoraCurta(iso) {
+    if (!iso) return "—";
+    const d = new Date(String(iso).replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? String(iso)
+        : d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function renderContadorAprovacoes() {
+    const contador = document.getElementById("contador-aprovacoes");
+    if (!contador) return;
+    const total = Number(estado.aprovacoesPendentes || 0);
+    contador.textContent = total > 99 ? "99+" : String(total);
+    contador.classList.toggle("oculto", total === 0);
+}
+
+async function carregarAprovacoes() {
+    try {
+        estado.aprovacoes = await buscarJSON("/api/orq/aprovacoes");
+        estado.aprovacoesPendentes = estado.aprovacoes.pendentes.length;
+        renderContadorAprovacoes();
+        renderAprovacoes();
+    } catch (erro) {
+        if (!String(erro.message).includes("401")) avisar(erro.message);
+    }
+}
+
+function renderAprovacoes() {
+    const dados = estado.aprovacoes;
+    if (!dados) return;
+    const lista = document.getElementById("lista-aprovacoes");
+    // não redesenha enquanto alguém digita o comentário
+    if (lista.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") return;
+    lista.innerHTML = dados.pendentes.length ? dados.pendentes.map((a) => `
+        <article class="cartao-aprovacao" data-id="${a.id}">
+            <header>
+                <strong>${escapar(a.titulo)}</strong>
+                <span class="obs">#${a.id} · ${escapar(a.processo_nome || "sem automação")}${a.job_id ? ` · job #${a.job_id}` : ""} · ${escapar(a.maquina || "-")} · ${haQuanto(a.criado_em)}</span>
+            </header>
+            ${a.detalhe ? `<p class="detalhe">${escapar(a.detalhe)}</p>` : ""}
+            <textarea rows="2" placeholder="comentário (opcional)"></textarea>
+            <footer>
+                <span class="obs">vale até ${escapar(dataHoraCurta(a.expira_em))}</span>
+                <button type="button" class="acao perigo" data-decidir="nao">Rejeitar</button>
+                <button type="button" class="botao-primario" data-decidir="sim">Aprovar</button>
+            </footer>
+        </article>`).join("")
+        : `<p class="vazio">Nenhum robô esperando decisão agora.</p>`;
+    document.getElementById("corpo-aprovacoes").innerHTML = dados.historico.length ? dados.historico.map((a) => {
+        const [rotulo, cor] = ROTULO_APROVACAO[a.status] || [a.status, "#8A8378"];
+        return `<tr>
+            <td><strong>${escapar(a.titulo)}</strong>${a.comentario ? `<div class="obs">“${escapar(a.comentario)}”</div>` : ""}</td>
+            <td>${escapar(a.processo_nome || "—")}${a.job_id ? `<div class="obs">job #${a.job_id}</div>` : ""}</td>
+            <td><span class="badge" style="--cor:${cor}"><span class="ponto"></span>${rotulo}</span></td>
+            <td>${escapar(a.decidido_por || "—")}</td>
+            <td>${escapar(dataHoraCurta(a.decidido_em))}</td>
+        </tr>`;
+    }).join("") : `<tr><td colspan="5" class="vazio">Nenhuma decisão ainda.</td></tr>`;
+}
+
+document.getElementById("lista-aprovacoes")?.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-decidir]");
+    if (!botao) return;
+    const cartao = botao.closest(".cartao-aprovacao");
+    const aprovado = botao.dataset.decidir === "sim";
+    const comentario = cartao.querySelector("textarea")?.value.trim();
+    if (!aprovado && !confirm("Rejeitar este pedido? O robô seguirá pelo caminho do \"não\".")) return;
+    cartao.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+        await enviarJSON(`/api/orq/aprovacoes/${cartao.dataset.id}/decidir`, { aprovado, comentario });
+        avisar(aprovado ? "Aprovado. O robô continua." : "Rejeitado.", "ok");
+    } catch (erro) {
+        avisar(erro.message);
+    }
+    document.activeElement?.blur();
+    await carregarAprovacoes();
+});
+
 // ---------- licença ----------
 function dataCurta(iso) {
     if (!iso) return "—";
@@ -1071,6 +1160,7 @@ const TITULOS = {
     usuarios: ["Usuários", "Pessoas, papéis e permissões de acesso"],
     licenca: ["Licença", "Plano da instalação, máquinas e validade"],
     integracoes: ["Integrações", "Avisos, gatilhos por evento e chaves de API"],
+    aprovacoes: ["Aprovações", "Decisões que os robôs aguardam para continuar"],
 };
 
 // ---------- avisos (no lugar do alert(), que trava a tela) ----------
@@ -1109,6 +1199,7 @@ function trocarAba(aba) {
     if (el.painelDesempenho) el.painelDesempenho.classList.toggle("oculto", aba !== "jobs");
     if (aba === "agendamentos") aplicarVisaoAgenda();
     if (aba === "integracoes") carregarIntegracoes();
+    if (aba === "aprovacoes") carregarAprovacoes();
     document.querySelectorAll(".sidebar-nav .nav-item[data-secao]").forEach((i) =>
         i.classList.toggle("ativo", i.dataset.secao === aba));
     const titulo = TITULOS[aba];

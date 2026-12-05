@@ -208,6 +208,53 @@ class Agente:
             return False
         return (dados.get("job") or {}).get("status") == "cancelado"
 
+    def pedir_aprovacao(
+        self,
+        titulo: str,
+        detalhe: str | None = None,
+        tempo_max: float = 24 * 3600,
+        intervalo: float = 10.0,
+    ) -> bool:
+        """Pede a decisão de uma pessoa na Lagoa e espera a resposta.
+
+        Devolve ``True`` se aprovado; ``False`` se rejeitado, expirado ou se o job
+        foi cancelado enquanto esperava. Dentro de um fluxo::
+
+            if not agente.pedir_aprovacao("Pagar R$ 12.000 ao fornecedor X?",
+                                          detalhe="NF 123 · vencimento 10/01"):
+                return False
+
+        Quem tem a permissão "Decidir aprovações" responde na aba Aprovações
+        (e recebe o aviso ``aprovacao_pendente``, se configurado).
+        """
+        job = getattr(self, "_job_atual", None) or {}
+        espera = max(60, int(tempo_max))
+        pedido = self._post(
+            f"/api/orq/agente/{self.maquina}/aprovacao",
+            {"titulo": titulo, "detalhe": detalhe, "job_id": job.get("id"), "expira_segundos": espera},
+        )["aprovacao"]
+        logger.info(f"Aguardando aprovação #{pedido['id']}: {titulo}")
+        limite = time.monotonic() + espera + intervalo
+        while time.monotonic() < limite:
+            try:
+                atual = self._get(f"/api/orq/agente/{self.maquina}/aprovacoes/{pedido['id']}")
+                status = (atual.get("aprovacao") or {}).get("status")
+            except requests.RequestException as erro:
+                logger.warning(f"Falha ao consultar a aprovação (tentando de novo): {erro}")
+                status = "pendente"
+            if status == "aprovado":
+                logger.success(f"Aprovação #{pedido['id']} concedida")
+                return True
+            if status in ("rejeitado", "expirado"):
+                logger.warning(f"Aprovação #{pedido['id']} {status}")
+                return False
+            if self.cancelado():
+                logger.warning("Job cancelado enquanto aguardava aprovação")
+                return False
+            time.sleep(intervalo)
+        logger.warning(f"Aprovação #{pedido['id']} sem resposta no tempo limite")
+        return False
+
     def enviar_anexo(self, job_id: int, caminho: str | Path, tipo: str = "print") -> bool:
         """Envia um arquivo (ex.: print do erro) para o detalhe do job na Lagoa."""
         import base64
