@@ -872,7 +872,17 @@ for lote in variaveis.dividir_em_lotes(registros, 100):
 | `dados` (`core/rpa/dados.py`) | `renomear_colunas`, `remover_duplicados`, `preencher_vazios`, `substituir_valores`, `ordenar_df`, `selecionar_colunas`, `dividir_df`, `amostrar_df`, `resumo_estatistico`, `dataframe_para_markdown`, `tratar_datas`, `calcular_percentual`, `pivotar`, `derreter` |
 | `api` (`core/rpa/api.py`) | `ClienteAPI.api_patch/api_head/api_upload/api_download` + `api_put`, `api_delete`, `api_patch`, `api_upload`, `api_download` |
 | `email` (`core/rpa/email.py`) | `enviar_email(..., html=True, cc=, bcc=, responder_para=)`, `enviar_email_html`, `testar_smtp` |
-| `tracktab` (`core/rpa/tracktab.py`) | `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar` |
+| `tracktab` (`core/rpa/tracktab.py`) | `obter`, `buscar`, `listar_nomes`, `para_lista`, `exportar_csv`, `resumo`, `combinar`, `montar_robo`, `zip_do_robo`, `gerar_robo` |
+
+### Robô a partir da Capivara Captura
+
+`tracktab.gerar_robo("capivara-captura.json", "robos/", nome="emitir-nota")` cria a pasta
+de um robô (`rpa.json`, `main.py`, `README.md`) com os seletores como constantes e um passo
+por elemento, na ordem da captura: `input`/`textarea` → `escrever_texto` com o valor de
+`entrada` (ou do item da fila); `select` → `selecionar_opcao`; o resto → `clicar_elemento`.
+Campos de senha leem do cofre (`agente.asset("<robo>_senha")`). Na Lagoa: aba
+**Automações → Gerar robô da captura** (prévia, baixar .zip ou instalar direto;
+`POST /api/orq/captura/<gerar|zip|instalar>`, permissão `pacotes.instalar`).
 
 ### Navegador (novas ações em `core/rpa/browser.py`)
 

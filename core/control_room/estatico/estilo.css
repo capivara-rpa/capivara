@@ -2250,3 +2250,9 @@ input[type="file"]::file-selector-button:hover {
 .roi-barra-h { display: flex; align-items: center; gap: 8px; min-width: 180px; }
 .roi-barra-h span { display: block; height: 10px; min-width: 0; border-radius: 0 4px 4px 0; background: var(--primary); }
 .roi-barra-h em { font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- robô a partir da Capivara Captura ---------- */
+.captura-previa { border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg); margin: 4px 0 16px; overflow: hidden; }
+.captura-topo { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--card-border); flex-wrap: wrap; }
+.captura-topo .obs { margin-right: auto; }
+.captura-previa pre { margin: 0; padding: 14px; max-height: 360px; overflow: auto; font-family: "JetBrains Mono", monospace; font-size: 12px; line-height: 1.5; }
